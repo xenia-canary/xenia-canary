@@ -9,9 +9,14 @@
 
 #include "xenia/vfs/devices/disc_image_device.h"
 
+#include <cstring>
+#include <vector>
+
+#include "xenia/base/filesystem.h"
 #include "xenia/base/literals.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
+#include "xenia/base/string.h"
 #include "xenia/vfs/devices/disc_image_entry.h"
 
 namespace xe {
@@ -27,18 +32,56 @@ DiscImageDevice::DiscImageDevice(const std::string_view mount_path,
 
 DiscImageDevice::~DiscImageDevice() = default;
 
+uint64_t DiscImageDevice::ImageSize() const {
+  if (mmap_) {
+    return mmap_->size();
+  }
+  if (cci_) {
+    return cci_->logical_size();
+  }
+  return 0;
+}
+
+bool DiscImageDevice::ReadDiscImageBytes(uint64_t offset, void* buffer,
+                                         size_t length) {
+  if (!length) {
+    return true;
+  }
+  if (mmap_) {
+    if (length > mmap_->size() || offset > mmap_->size() - length) {
+      return false;
+    }
+    std::memcpy(buffer, mmap_->data() + offset, length);
+    return true;
+  }
+  if (cci_) {
+    return cci_->ReadLogical(offset, buffer, length);
+  }
+  return false;
+}
+
 bool DiscImageDevice::Initialize() {
-  mmap_ = MappedMemory::Open(host_path_, MappedMemory::Mode::kRead);
-  if (!mmap_) {
-    XELOGE("Disc image could not be mapped");
-    return false;
+  if (CciDiscImageReader::IsCciExtension(
+          xe::path_to_utf8(host_path_.extension()))) {
+    cci_ = std::make_unique<CciDiscImageReader>();
+    const auto slices = CciDiscImageReader::CollectSlices(host_path_);
+    if (!cci_->Open(slices)) {
+      XELOGE("CCI disc image could not be opened");
+      return false;
+    }
   } else {
-    XELOGFS("DiscImageDevice::Initialize");
+    mmap_ = MappedMemory::Open(host_path_, MappedMemory::Mode::kRead);
+    if (!mmap_) {
+      XELOGE("Disc image could not be mapped");
+      return false;
+    } else {
+      XELOGFS("DiscImageDevice::Initialize");
+    }
   }
 
-  ParseState state = {nullptr};
-  state.ptr = mmap_->data();
-  state.size = mmap_->size();
+  ParseState state = {};
+  state.device = this;
+  state.size = static_cast<size_t>(ImageSize());
   auto result = Verify(&state);
   if (result != Error::kSuccess) {
     XELOGE("Failed to verify disc image header: {}",
@@ -46,7 +89,14 @@ bool DiscImageDevice::Initialize() {
     return false;
   }
 
-  result = ReadAllEntries(&state, state.ptr + state.root_offset);
+  std::vector<uint8_t> root_buffer(state.root_size);
+  if (!ReadDiscImageBytes(state.root_offset, root_buffer.data(),
+                          state.root_size)) {
+    XELOGE("Failed to read GDFX root directory");
+    return false;
+  }
+
+  result = ReadAllEntries(&state, root_buffer.data());
   if (result != Error::kSuccess) {
     XELOGE("Failed to read all GDFX entries: {}", static_cast<int32_t>(result));
     return false;
@@ -87,10 +137,15 @@ DiscImageDevice::Error DiscImageDevice::Verify(ParseState* state) {
   }
 
   // Read sector 32 to get FS state.
-  if (state->size < state->game_offset + (32 * kXESectorSize)) {
+  if (state->size < state->game_offset + (32 * kXESectorSize) + 28) {
     return Error::kErrorReadError;
   }
-  uint8_t* fs_ptr = state->ptr + state->game_offset + (32 * kXESectorSize);
+  uint8_t sector32[kXESectorSize];
+  if (!ReadDiscImageBytes(state->game_offset + (32 * kXESectorSize), sector32,
+                          sizeof(sector32))) {
+    return Error::kErrorReadError;
+  }
+  uint8_t* fs_ptr = sector32;
   state->root_sector = xe::load<uint32_t>(fs_ptr + 20);
   state->root_size = xe::load<uint32_t>(fs_ptr + 24);
   state->root_offset =
@@ -103,42 +158,78 @@ DiscImageDevice::Error DiscImageDevice::Verify(ParseState* state) {
 }
 
 bool DiscImageDevice::VerifyMagic(ParseState* state, size_t offset) {
-  if (offset >= state->size) {
+  if (offset + 20 > state->size) {
     return false;
   }
 
-  // Simple check to see if the given offset contains the magic value.
-  return std::memcmp(state->ptr + offset, "MICROSOFT*XBOX*MEDIA", 20) == 0;
+  uint8_t tmp[20];
+  if (!ReadDiscImageBytes(offset, tmp, sizeof(tmp))) {
+    return false;
+  }
+  return std::memcmp(tmp, "MICROSOFT*XBOX*MEDIA", 20) == 0;
 }
 
 DiscImageDevice::Error DiscImageDevice::ReadAllEntries(
     ParseState* state, const uint8_t* root_buffer) {
-  auto root_entry = new DiscImageEntry(this, nullptr, "", mmap_.get());
+  MappedMemory* mmap_for_entries = mmap_ ? mmap_.get() : nullptr;
+  auto root_entry = new DiscImageEntry(this, nullptr, "", mmap_for_entries);
   root_entry->attributes_ = kFileAttributeDirectory;
   root_entry_ = std::unique_ptr<Entry>(root_entry);
 
-  if (!ReadEntry(state, root_buffer, 0, root_entry)) {
-    return Error::kErrorOutOfMemory;
+  if (!ReadEntry(state, root_buffer, state->root_size, 0, root_entry)) {
+    return Error::kErrorDamagedFile;
   }
 
   return Error::kSuccess;
 }
 
 bool DiscImageDevice::ReadEntry(ParseState* state, const uint8_t* buffer,
-                                uint16_t entry_ordinal,
+                                size_t buffer_size, uint16_t entry_ordinal,
                                 DiscImageEntry* parent) {
-  const uint8_t* p = buffer + (entry_ordinal * 4);
+  // Fixed part of a directory node, before the filename.
+  constexpr size_t kNodeHeaderSize = 14;
+  // Far beyond any real disc; stops node or directory cycles in bad images.
+  constexpr size_t kMaxEntries = 1 << 20;
+  constexpr size_t kMaxDepth = 512;
+
+  const size_t node_offset = static_cast<size_t>(entry_ordinal) * 4;
+  if (node_offset + kNodeHeaderSize > buffer_size) {
+    return false;
+  }
+  const uint8_t* p = buffer + node_offset;
 
   uint16_t node_l = xe::load<uint16_t>(p + 0);
   uint16_t node_r = xe::load<uint16_t>(p + 2);
+  // 0xFFFF is sector padding, not a child.
+  if (node_l == 0xFFFF) {
+    if (entry_ordinal == 0) {
+      return true;
+    }
+    node_l = 0;
+  }
+  if (node_r == 0xFFFF) {
+    node_r = 0;
+  }
   size_t sector = xe::load<uint32_t>(p + 4);
   size_t length = xe::load<uint32_t>(p + 8);
   uint8_t attributes = xe::load<uint8_t>(p + 12);
   uint8_t name_length = xe::load<uint8_t>(p + 13);
-  auto name_buffer = reinterpret_cast<const char*>(p + 14);
-
-  if (node_l && !ReadEntry(state, buffer, node_l, parent)) {
+  if (node_offset + kNodeHeaderSize + name_length > buffer_size) {
     return false;
+  }
+  auto name_buffer = reinterpret_cast<const char*>(p + kNodeHeaderSize);
+
+  if (++state->entry_count > kMaxEntries || state->depth >= kMaxDepth) {
+    return false;
+  }
+
+  if (node_l) {
+    ++state->depth;
+    const bool ok = ReadEntry(state, buffer, buffer_size, node_l, parent);
+    --state->depth;
+    if (!ok) {
+      return false;
+    }
   }
 
   // Filename is stored as Windows-1252, convert it to UTF-8.
@@ -150,7 +241,8 @@ bool DiscImageDevice::ReadEntry(ParseState* state, const uint8_t* buffer,
     name = ansi_name;
   }
 
-  auto entry = DiscImageEntry::Create(this, parent, name, mmap_.get());
+  auto entry =
+      DiscImageEntry::Create(this, parent, name, mmap_ ? mmap_.get() : nullptr);
   entry->attributes_ = attributes | kFileAttributeReadOnly;
   entry->size_ = length;
   entry->allocation_size_ = xe::round_up(length, bytes_per_sector());
@@ -166,14 +258,22 @@ bool DiscImageDevice::ReadEntry(ParseState* state, const uint8_t* buffer,
     entry->data_size_ = 0;
     if (length) {
       // Not a leaf - read in children.
-      if (state->size < state->game_offset + (sector * kXESectorSize)) {
+      const size_t folder_off = state->game_offset + (sector * kXESectorSize);
+      if (length > 32_MiB || length > state->size ||
+          folder_off > state->size - length) {
         // Out of bounds read.
         return false;
       }
-      // Read child list.
-      uint8_t* folder_ptr =
-          state->ptr + state->game_offset + (sector * kXESectorSize);
-      if (!ReadEntry(state, folder_ptr, 0, entry.get())) {
+      std::vector<uint8_t> folder_buf(length);
+      if (!state->device->ReadDiscImageBytes(folder_off, folder_buf.data(),
+                                             length)) {
+        return false;
+      }
+      ++state->depth;
+      const bool ok = ReadEntry(state, folder_buf.data(), folder_buf.size(), 0,
+                                entry.get());
+      --state->depth;
+      if (!ok) {
         return false;
       }
     }
@@ -187,8 +287,13 @@ bool DiscImageDevice::ReadEntry(ParseState* state, const uint8_t* buffer,
   parent->children_.emplace_back(std::move(entry));
 
   // Read next file in the list.
-  if (node_r && !ReadEntry(state, buffer, node_r, parent)) {
-    return false;
+  if (node_r) {
+    ++state->depth;
+    const bool ok = ReadEntry(state, buffer, buffer_size, node_r, parent);
+    --state->depth;
+    if (!ok) {
+      return false;
+    }
   }
 
   return true;
