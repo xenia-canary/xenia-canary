@@ -341,6 +341,7 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev,
     xe::InitializeWin32App(app->GetName());
 
     if (app->OnInitialize()) {
+      xe::RequestWin32HighPerformance();
       xe::ConsoleWindow::OpenIfEnabled();
       result = app_context.RunMainMessageLoop();
     } else {
