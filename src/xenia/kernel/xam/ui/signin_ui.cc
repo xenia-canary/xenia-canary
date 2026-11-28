@@ -24,11 +24,9 @@ SigninUI::SigninUI(xe::ui::ImGuiDrawer* imgui_drawer,
       title_("Sign In") {}
 
 void SigninUI::OnDraw(ImGuiIO& io) {
-  bool first_draw = false;
   if (!has_opened_) {
     ImGui::OpenPopup(title_.c_str());
     has_opened_ = true;
-    first_draw = true;
     ReloadProfiles(true);
   }
   if (ImGui::BeginPopupModal(title_.c_str(), nullptr,
@@ -132,47 +130,15 @@ void SigninUI::OnDraw(ImGuiIO& io) {
     ImGui::Spacing();
 
     if (ImGui::Button("Create Profile")) {
-      creating_profile_ = true;
+      create_profile_args_.dialog_open = true;
       ImGui::OpenPopup("Create Profile");
-      first_draw = true;
     }
     ImGui::Spacing();
 
-    if (creating_profile_) {
-      if (ImGui::BeginPopupModal("Create Profile", nullptr,
-                                 ImGuiWindowFlags_NoCollapse |
-                                     ImGuiWindowFlags_AlwaysAutoResize |
-                                     ImGuiWindowFlags_HorizontalScrollbar)) {
-        if (first_draw) {
-          ImGui::SetKeyboardFocusHere();
-        }
-
-        ImGui::TextUnformatted("Gamertag:");
-        if (ImGui::InputText("##Gamertag", gamertag_, sizeof(gamertag_))) {
-          valid_gamertag_ =
-              profile_manager_->IsGamertagValid(std::string(gamertag_));
-        }
-
-        ImGui::BeginDisabled(!valid_gamertag_);
-        if (ImGui::Button("Create")) {
-          profile_manager_->CreateProfile(std::string(gamertag_), false);
-          std::ranges::fill(gamertag_, '\0');
-          ImGui::CloseCurrentPopup();
-          creating_profile_ = false;
-          ReloadProfiles(false);
-        }
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-
-        if (ImGui::Button("Cancel")) {
-          std::ranges::fill(gamertag_, '\0');
-          ImGui::CloseCurrentPopup();
-          creating_profile_ = false;
-        }
-
-        ImGui::EndPopup();
-      } else {
-        creating_profile_ = false;
+    if (create_profile_args_.dialog_open) {
+      if (!xeDrawCreateProfile(imgui_drawer(), kernel_state()->emulator(),
+                               create_profile_args_)) {
+        ReloadProfiles(false);
       }
     }
 
