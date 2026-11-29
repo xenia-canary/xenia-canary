@@ -29,7 +29,9 @@ class ConsoleSettingsDialog final : public ui::ImGuiDialog {
       : ui::ImGuiDialog(imgui_drawer),
         emulator_window_(emulator_window),
         xconfig_(xconfig),
-        xconfig_data_(*xconfig->GetXConfig()) {
+        xconfig_data_(*xconfig->GetXConfig()),
+        show_recent_games_(emulator_window.show_recent_games()),
+        recent_games_use_tiles_(emulator_window.recent_games_use_tiles()) {
     const auto profiles = emulator_window.emulator()
                               ->kernel_state()
                               ->xam_state()
@@ -50,6 +52,8 @@ class ConsoleSettingsDialog final : public ui::ImGuiDialog {
   EmulatorWindow& emulator_window_;
   kernel::XConfig* xconfig_ = nullptr;
   kernel::XConfigData xconfig_data_{};
+  bool show_recent_games_;
+  bool recent_games_use_tiles_;
   std::map<uint64_t, std::string> profiles_;
 
   // UI specific variables

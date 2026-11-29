@@ -10,6 +10,7 @@
 #ifndef XENIA_APP_EMULATOR_WINDOW_H_
 #define XENIA_APP_EMULATOR_WINDOW_H_
 
+#include <map>
 #include <memory>
 #include <string>
 
@@ -36,6 +37,7 @@ struct RecentTitleEntry {
   std::string title_name;
   std::filesystem::path path_to_file;
   std::time_t last_run_time;
+  uint32_t title_id = 0;
 };
 
 class EmulatorWindow {
@@ -103,6 +105,9 @@ class EmulatorWindow {
   void ToggleXMPConfigDialog();
   void ToggleConsoleSettingsDialog();
   void ToggleContentListDialog();
+  bool show_recent_games() const;
+  bool recent_games_use_tiles() const;
+  void SetRecentGamesPreferences(bool enabled, bool use_tiles);
 
   void SetHotkeysState(bool enabled) { disable_hotkeys_ = !enabled; }
 
@@ -210,6 +215,22 @@ class EmulatorWindow {
         installation_entries_;
   };
 
+  class RecentGamesScreen final : public ui::ImGuiDialog {
+   public:
+    explicit RecentGamesScreen(EmulatorWindow& emulator_window)
+        : ui::ImGuiDialog(emulator_window.imgui_drawer()),
+          emulator_window_(emulator_window) {}
+
+   protected:
+    void OnDraw(ImGuiIO& io) override;
+
+   private:
+    bool DrawTile(const RecentTitleEntry& entry, const std::string& name);
+
+    EmulatorWindow& emulator_window_;
+    std::map<uint32_t, std::unique_ptr<ui::ImmediateTexture>> icons_;
+  };
+
   class DisplayConfigDialog final : public ui::ImGuiDialog {
    public:
     DisplayConfigDialog(ui::ImGuiDrawer* imgui_drawer,
@@ -295,6 +316,7 @@ class EmulatorWindow {
       const std::filesystem::path& path);
 
   void RunPreviouslyPlayedTitle();
+  void UpdateRecentGamesScreen();
   void FillRecentlyLaunchedTitlesMenu(xe::ui::MenuItem* recent_menu);
   void LoadRecentlyLaunchedTitles();
   void AddRecentlyLaunchedTitle(std::filesystem::path path_to_file,
@@ -324,6 +346,7 @@ class EmulatorWindow {
   std::atomic<bool> frame_rate_update_pending_ = false;
 
   std::unique_ptr<DisplayConfigDialog> display_config_dialog_;
+  std::unique_ptr<RecentGamesScreen> recent_games_screen_;
   std::unique_ptr<ConsoleSettingsDialog> console_settings_dialog_;
   std::unique_ptr<ContentListDialog> content_list_dialog_;
   // Storing pointers and toggling dialog state is useful for broadcasting

@@ -9,6 +9,7 @@
 
 #include "xenia/app/emulator_window.h"
 
+#include <fstream>
 #include <regex>
 
 #include "third_party/imgui/imgui.h"
@@ -33,6 +34,7 @@
 #include "xenia/base/profiling.h"
 #include "xenia/base/system.h"
 #include "xenia/base/threading.h"
+#include "xenia/config.h"
 #include "xenia/cpu/processor.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
@@ -152,6 +154,11 @@ DEFINE_int32(recent_titles_entry_amount, 10,
              "Allows user to define how many titles is saved in list of "
              "recently played titles.",
              "General");
+DEFINE_bool(show_recent_games, false,
+            "Show recent games in the main window when no title is open.",
+            "General");
+DEFINE_bool(recent_games_use_tiles, false,
+            "Use tiles instead of a list for Recent Games.", "General");
 DEFINE_bool(disable_doubleclick_fullscreen, false,
             "Allows the user to disable the behavior where a fast double-click "
             "causes Xenia to enter fullscreen mode.",
@@ -170,6 +177,14 @@ using namespace xe::gpu;
 
 constexpr std::string_view kRecentlyPlayedTitlesFilename = "recent.toml";
 constexpr std::string_view kBaseTitle = "Xenia-canary";
+constexpr size_t kMaxRecentGameIconSize = 1024 * 1024;
+constexpr float kRecentGameTileHeight = 8.0f;
+
+static std::filesystem::path RecentGameIconPath(const Emulator& emulator,
+                                                uint32_t title_id) {
+  return emulator.cache_root() / "recent_game_icons" /
+         fmt::format("{:08X}.png", title_id);
+}
 
 EmulatorWindow::EmulatorWindow(Emulator* emulator,
                                ui::WindowedAppContext& app_context,
@@ -258,6 +273,7 @@ void EmulatorWindow::SetupGraphicsSystemPresenterPainting() {
     Profiler::SetUserIO(kZOrderProfiler, window_.get(), presenter,
                         immediate_drawer_.get());
   }
+  UpdateRecentGamesScreen();
 }
 
 void EmulatorWindow::ToggleFrameRateOverlay() {
@@ -265,6 +281,8 @@ void EmulatorWindow::ToggleFrameRateOverlay() {
 }
 
 void EmulatorWindow::ShutdownGraphicsSystemPresenterPainting() {
+  recent_games_screen_.reset();
+
   if (gpu::GraphicsSystem* graphics_system = emulator_->graphics_system()) {
     graphics_system->SetFrameRateCallback(nullptr);
   }
@@ -288,6 +306,7 @@ void EmulatorWindow::OnEmulatorInitialized() {
 
   emulator_initialized_ = true;
   window_->SetMainMenuEnabled(true);
+  UpdateRecentGamesScreen();
   UpdateTitle();
 
   // When the user can see that the emulator isn't initializing anymore (the
@@ -1324,6 +1343,7 @@ void EmulatorWindow::FileOpen() {
 void EmulatorWindow::FileClose() {
   emulator_->TerminateTitle();
   ClearLoaderData();
+  UpdateRecentGamesScreen();
   UpdateTitle();
 }
 
@@ -2426,6 +2446,7 @@ xe::X_STATUS EmulatorWindow::LaunchNextTitle() {
 
   if (result != X_STATUS_SUCCESS) {
     ClearLoaderData();
+    UpdateRecentGamesScreen();
     UpdateTitle();
     XELOGE("Failed to launch {} requested by the title: {:08X}",
            xe::path_to_utf8(host_path), result);
@@ -2442,6 +2463,157 @@ void EmulatorWindow::RunPreviouslyPlayedTitle() {
   if (recently_launched_titles_.size() >= 1) {
     RunTitle(recently_launched_titles_[0].path_to_file);
   }
+}
+
+bool EmulatorWindow::show_recent_games() const {
+  return cvars::show_recent_games;
+}
+
+bool EmulatorWindow::recent_games_use_tiles() const {
+  return cvars::recent_games_use_tiles;
+}
+
+void EmulatorWindow::SetRecentGamesPreferences(bool enabled, bool use_tiles) {
+  if (enabled == show_recent_games() && use_tiles == recent_games_use_tiles()) {
+    return;
+  }
+
+  // The settings dialog can save while the screen's textures are being drawn.
+  app_context_.CallInUIThreadDeferred([this, enabled, use_tiles]() {
+    OVERRIDE_bool(show_recent_games, enabled);
+    OVERRIDE_bool(recent_games_use_tiles, use_tiles);
+    config::SaveConfig();
+    UpdateRecentGamesScreen();
+  });
+}
+
+void EmulatorWindow::UpdateRecentGamesScreen() {
+  if (emulator_initialized_ && immediate_drawer_ && show_recent_games() &&
+      !emulator_->is_title_open()) {
+    if (!recent_games_screen_) {
+      recent_games_screen_ = std::make_unique<RecentGamesScreen>(*this);
+    }
+  } else {
+    recent_games_screen_.reset();
+  }
+}
+
+void EmulatorWindow::RecentGamesScreen::OnDraw(ImGuiIO& io) {
+  const ImGuiViewport* viewport = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(viewport->Pos);
+  ImGui::SetNextWindowSize(viewport->Size);
+  if (ImGui::Begin("##RecentGames", nullptr,
+                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                       ImGuiWindowFlags_NoMove |
+                       ImGuiWindowFlags_NoSavedSettings |
+                       ImGuiWindowFlags_NoFocusOnAppearing |
+                       ImGuiWindowFlags_NoBringToFrontOnFocus)) {
+    ImGui::PushFont(nullptr, imgui_drawer()->GetTitleFontSize());
+    ImGui::TextUnformatted("Recent Games");
+    ImGui::PopFont();
+    ImGui::Separator();
+
+    if (ImGui::Button("Open Game...")) {
+      emulator_window_.app_context().CallInUIThreadDeferred(
+          [window = &emulator_window_]() { window->FileOpen(); });
+    }
+    ImGui::Spacing();
+
+    const auto& titles = emulator_window_.recently_launched_titles_;
+    if (titles.empty()) {
+      ImGui::TextDisabled("No recent games yet.");
+    } else {
+      const bool tiles = emulator_window_.recent_games_use_tiles();
+      const ImGuiStyle& style = ImGui::GetStyle();
+      const float row_height = ImGui::GetFontSize() * kRecentGameTileHeight +
+                               style.ScrollbarSize + style.ItemSpacing.y;
+      const bool visible =
+          !tiles || ImGui::BeginChild("RecentGamesRow", ImVec2(0, row_height),
+                                      ImGuiChildFlags_None,
+                                      ImGuiWindowFlags_HorizontalScrollbar);
+      if (visible) {
+        for (size_t i = 0; i < titles.size(); ++i) {
+          const RecentTitleEntry& entry = titles[i];
+          const std::string name = entry.title_name.empty()
+                                       ? xe::path_to_utf8(entry.path_to_file)
+                                       : entry.title_name;
+          if (tiles && i != 0) {
+            ImGui::SameLine();
+          }
+          ImGui::PushID(static_cast<int>(i));
+          const bool launch =
+              tiles ? DrawTile(entry, name) : ImGui::Selectable(name.c_str());
+          ImGui::PopID();
+          if (launch) {
+            // Launching clears dialogs and may update the recent list.
+            emulator_window_.app_context().CallInUIThreadDeferred(
+                [window = &emulator_window_, path = entry.path_to_file]() {
+                  window->RunTitle(path);
+                });
+          }
+        }
+      }
+      if (tiles) {
+        ImGui::EndChild();
+      }
+    }
+  }
+  ImGui::End();
+}
+
+bool EmulatorWindow::RecentGamesScreen::DrawTile(const RecentTitleEntry& entry,
+                                                 const std::string& name) {
+  const float unit = ImGui::GetFontSize();
+  const ImVec2 size(unit * 10.0f, unit * kRecentGameTileHeight);
+  const bool launch = ImGui::Button("##Launch", size);
+  if (!ImGui::IsItemVisible()) {
+    return launch;
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+    ImGui::SetTooltip("%s", name.c_str());
+  }
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+
+  const auto [icon, inserted] = icons_.try_emplace(entry.title_id);
+  if (inserted && entry.title_id) {
+    std::ifstream file(
+        RecentGameIconPath(*emulator_window_.emulator(), entry.title_id),
+        std::ios::binary | std::ios::ate);
+    const std::streamoff length = file.tellg();
+    if (length > 0 &&
+        length <= static_cast<std::streamoff>(kMaxRecentGameIconSize)) {
+      std::vector<uint8_t> data(static_cast<size_t>(length));
+      if (file.seekg(0).read(reinterpret_cast<char*>(data.data()), length)) {
+        icon->second = imgui_drawer()->LoadImGuiIcon(data);
+      }
+    }
+  }
+
+  ImDrawList* draw_list = ImGui::GetWindowDrawList();
+  const float icon_size = unit * 5.0f;
+  const ImVec2 icon_min(min.x + (size.x - icon_size) * 0.5f, min.y + unit);
+  if (icon->second) {
+    draw_list->AddImage(reinterpret_cast<ImTextureID>(icon->second.get()),
+                        icon_min,
+                        ImVec2(icon_min.x + icon_size, icon_min.y + icon_size));
+  } else {
+    const ImVec2 center(icon_min.x + icon_size * 0.5f,
+                        icon_min.y + icon_size * 0.5f);
+    const ImU32 color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    draw_list->AddCircle(center, icon_size * 0.32f, color, 0, 2.0f);
+    draw_list->AddCircleFilled(center, icon_size * 0.07f, color);
+  }
+
+  const float text_width = ImGui::CalcTextSize(name.c_str()).x;
+  const float text_x =
+      min.x + std::max(unit * 0.5f, (size.x - text_width) * 0.5f);
+  draw_list->PushClipRect(ImVec2(min.x, min.y),
+                          ImVec2(max.x - unit * 0.5f, max.y), true);
+  draw_list->AddText(ImVec2(text_x, max.y - unit * 1.5f),
+                     ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+  draw_list->PopClipRect();
+  return launch;
 }
 
 void EmulatorWindow::FillRecentlyLaunchedTitlesMenu(
@@ -2504,7 +2676,8 @@ void EmulatorWindow::LoadRecentlyLaunchedTitles() {
       }
 
       recently_launched_titles_.push_back(
-          {title_name, path_to_file, last_run_time});
+          {title_name, path_to_file, last_run_time,
+           (*entry_table)["title_id"].value_or(uint32_t{0})});
     }
   }
 }
@@ -2520,8 +2693,25 @@ void EmulatorWindow::AddRecentlyLaunchedTitle(
     return xe::filesystem::IsSamePath(entry.path_to_file, path_to_file);
   });
 
-  recently_launched_titles_.insert(recently_launched_titles_.cbegin(),
-                                   {title_name, path_to_file, time(nullptr)});
+  const uint32_t title_id = emulator_->title_id();
+  const auto* info = emulator_->game_info_database();
+  if (title_id && info && info->IsValid()) {
+    const auto icon = info->GetIcon();
+    if (!icon.empty() && icon.size() <= kMaxRecentGameIconSize) {
+      const auto path = RecentGameIconPath(*emulator_, title_id);
+      std::error_code ec;
+      std::filesystem::create_directories(path.parent_path(), ec);
+      if (!ec) {
+        std::ofstream file(path, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(icon.data()),
+                   static_cast<std::streamsize>(icon.size()));
+      }
+    }
+  }
+
+  recently_launched_titles_.insert(
+      recently_launched_titles_.cbegin(),
+      {title_name, path_to_file, time(nullptr), title_id});
   // Serialize to toml
   auto toml_table = toml::table();
 
@@ -2534,6 +2724,7 @@ void EmulatorWindow::AddRecentlyLaunchedTitle(
     entry_table.insert("title_name", entry.title_name);
     entry_table.insert("path", str_path);
     entry_table.insert("last_run_time", entry.last_run_time);
+    entry_table.insert("title_id", entry.title_id);
 
     toml_table.insert(std::to_string(index++), entry_table);
 
@@ -2549,6 +2740,8 @@ void EmulatorWindow::AddRecentlyLaunchedTitle(
 }
 
 void EmulatorWindow::ClearDialogs() {
+  recent_games_screen_.reset();
+
   if (profile_config_dialog_) {
     profile_config_dialog_.reset();
   }
@@ -2571,6 +2764,7 @@ void EmulatorWindow::ClearDialogs() {
 
   imgui_drawer_.get()->ClearDialogs();
   emulator_->kernel_state()->xam_state()->SetUIActive(false);
+  UpdateRecentGamesScreen();
 }
 
 }  // namespace app

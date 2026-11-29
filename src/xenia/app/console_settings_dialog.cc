@@ -384,6 +384,18 @@ void ConsoleSettingsDialog::OnDraw(ImGuiIO& io) {
       ImGui::EndTabItem();
     }
 
+    if (ImGui::BeginTabItem("Xenia")) {
+      ImGui::BeginDisabled(emulator_window_.emulator()->is_title_open());
+      ImGui::Checkbox("Show Recent Games in the main window",
+                      &show_recent_games_);
+      int view = recent_games_use_tiles_ ? 1 : 0;
+      if (ImGui::Combo("Recent Games view", &view, "Classic\0Tiles\0")) {
+        recent_games_use_tiles_ = view == 1;
+      }
+      ImGui::EndDisabled();
+      ImGui::EndTabItem();
+    }
+
     ImGui::EndTabBar();
   }
 
@@ -415,6 +427,8 @@ void ConsoleSettingsDialog::OnDraw(ImGuiIO& io) {
   if (ui::DialogButton("Reset", false)) {
     xconfig_->SetDefaults();
     xconfig_data_ = *xconfig_->GetXConfig();
+    show_recent_games_ = false;
+    recent_games_use_tiles_ = false;
     SaveConfig();
     save_confirmation_text_ = "Settings Reset and Saved!";
     save_confirmation_disappearance_ = ImGui::GetTime() + 3.0;
@@ -425,6 +439,8 @@ void ConsoleSettingsDialog::OnDraw(ImGuiIO& io) {
 
 void ConsoleSettingsDialog::SaveConfig() {
   xconfig_->WriteXConfig(&xconfig_data_);
+  emulator_window_.SetRecentGamesPreferences(show_recent_games_,
+                                             recent_games_use_tiles_);
 }
 
 }  // namespace app
