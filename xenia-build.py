@@ -794,7 +794,7 @@ def is_amd64():
     return normalize_target_arch(platform.machine()) in ("x64", "x86_64", "amd64", "x86")
 
 def is_arm():
-    return normalize_target_arch(platform.machine()) in ("x64", "x86_64", "amd64", "x86")
+    return normalize_target_arch(platform.machine()) == "arm64"
 
 def get_build_dir(target_arch=None):
     """Returns the Ninja build directory for the given target architecture.
