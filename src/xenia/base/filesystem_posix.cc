@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <cstdlib>
 #include <cstring>
 #if XE_PLATFORM_MAC
 #include <limits.h>
@@ -71,7 +72,37 @@ std::filesystem::path GetExecutablePath() {
 }
 
 std::filesystem::path GetExecutableFolder() {
-  return GetExecutablePath().parent_path();
+  const std::filesystem::path executable_folder =
+      GetExecutablePath().parent_path();
+
+#if !XE_PLATFORM_MAC
+  // A child process inherits APPDIR, so it must also hold the executable.
+  const char* appdir_env = std::getenv("APPDIR");
+
+  if (appdir_env && appdir_env[0] == '/') {
+    std::filesystem::path appdir =
+        std::filesystem::path(appdir_env).lexically_normal();
+
+    if (!appdir.has_filename()) {
+      appdir = appdir.parent_path();
+    }
+
+    const std::filesystem::path relative =
+        executable_folder.lexically_relative(appdir);
+
+    if (!relative.empty() && *relative.begin() != "..") {
+      const char* appimage = std::getenv("APPIMAGE");
+
+      if (appimage && appimage[0] == '/') {
+        return std::filesystem::path(appimage).parent_path();
+      }
+
+      return appdir;
+    }
+  }
+#endif
+
+  return executable_folder;
 }
 
 std::filesystem::path GetUserFolder() {
