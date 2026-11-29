@@ -425,6 +425,7 @@ else()
   # which xenia doesn't use.
   set(SDL_X11_XSCRNSAVER OFF)
   set(SDL_X11_XTEST OFF)
+  set(SDL_WAYLAND OFF)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # xenia-base loads libSDL3.so at runtime for message boxes, so it has to be
     # a shared library. It is placed next to the executable.
