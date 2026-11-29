@@ -36,7 +36,8 @@ namespace filesystem {
 // Get executable path.
 std::filesystem::path GetExecutablePath();
 
-// Get executable folder.
+// Get executable folder. On Linux, for an AppImage this is the folder that
+// holds the .AppImage file, or squashfs-root when it was extracted.
 std::filesystem::path GetExecutableFolder();
 
 // Get user folder.
