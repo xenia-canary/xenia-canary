@@ -166,8 +166,20 @@ void AudioMediaPlayer::WorkerThreadMain() {
       continue;
     }
 
-    if (active_song_) {
+    {
+      std::lock_guard<std::mutex> lock(playback_mutex_);
+      in_playback_ = active_song_ != nullptr;
+    }
+
+    if (in_playback_) {
       Play();
+
+      {
+        std::lock_guard<std::mutex> lock(playback_mutex_);
+        in_playback_ = false;
+      }
+
+      playback_cv_.notify_all();
     }
   }
 }
@@ -322,6 +334,31 @@ void AudioMediaPlayer::Stop(bool change_state, bool force) {
     OnStateChanged();
   }
 };
+
+void AudioMediaPlayer::ResetForTitleTermination() {
+  Stop(false, true);
+
+  {
+    std::unique_lock<std::mutex> lock(playback_mutex_);
+    active_song_ = nullptr;
+
+    if (!playback_cv_.wait_for(lock, std::chrono::seconds(2),
+                               [this] { return !in_playback_; })) {
+      XELOGW("AudioMediaPlayer: Playback didn't stop on title termination");
+      return;
+    }
+  }
+
+  DeleteDriver();
+
+  active_playlist_ = nullptr;
+  playlists_.clear();
+  current_song_handle_ = 0;
+  callback_ = 0;
+  callback_context_ = 0;
+  is_title_rendering_enabled_ = false;
+  xmp_override_ = false;
+}
 
 void AudioMediaPlayer::Continue() {
   if (!IsPaused()) {

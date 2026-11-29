@@ -10,6 +10,9 @@
 #ifndef XENIA_APU_AUDIO_MEDIA_PLAYER_H_
 #define XENIA_APU_AUDIO_MEDIA_PLAYER_H_
 
+#include <condition_variable>
+#include <mutex>
+
 #include "xenia/apu/audio_driver.h"
 #include "xenia/apu/audio_system.h"
 #include "xenia/kernel/xam/apps/xmp_app.h"
@@ -34,6 +37,7 @@ class AudioMediaPlayer {
   X_STATUS Previous();
 
   void Stop(bool change_state = false, bool force = true);
+  void ResetForTitleTermination();
   void Pause();
   void Continue();
 
@@ -148,6 +152,9 @@ class AudioMediaPlayer {
 
   xe::global_critical_region global_critical_region_;
   std::atomic<bool> worker_running_ = {false};
+  std::mutex playback_mutex_;
+  std::condition_variable playback_cv_;
+  bool in_playback_ = false;
   std::unique_ptr<threading::Thread> worker_thread_;
   xe::threading::Fence resume_fence_;  // Signaled when resume requested.
   xe::threading::Fence processing_end_fence_;

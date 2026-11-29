@@ -366,6 +366,10 @@ X_STATUS Emulator::TerminateTitle() {
 
   kernel_state_->TerminateTitle();
 
+  if (audio_media_player_) {
+    audio_media_player_->ResetForTitleTermination();
+  }
+
   if (graphics_system_) {
     graphics_system_->ClearGuestOutput();
   }
