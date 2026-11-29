@@ -2495,6 +2495,14 @@ void EmulatorWindow::LoadRecentlyLaunchedTitles() {
         continue;
       }
 
+      if (std::ranges::any_of(recently_launched_titles_,
+                              [&path_to_file](const RecentTitleEntry& other) {
+                                return xe::filesystem::IsSamePath(
+                                    other.path_to_file, path_to_file);
+                              })) {
+        continue;
+      }
+
       recently_launched_titles_.push_back(
           {title_name, path_to_file, last_run_time});
     }
@@ -2507,15 +2515,10 @@ void EmulatorWindow::AddRecentlyLaunchedTitle(
     return;
   }
 
-  // Check if game is already on list and pop it to front
-  auto entry_index =
-      std::ranges::find_if(std::as_const(recently_launched_titles_),
-                           [&title_name](const RecentTitleEntry& entry) {
-                             return entry.title_name == title_name;
-                           });
-  if (entry_index != recently_launched_titles_.cend()) {
-    recently_launched_titles_.erase(entry_index);
-  }
+  std::erase_if(recently_launched_titles_, [&path_to_file](
+                                               const RecentTitleEntry& entry) {
+    return xe::filesystem::IsSamePath(entry.path_to_file, path_to_file);
+  });
 
   recently_launched_titles_.insert(recently_launched_titles_.cbegin(),
                                    {title_name, path_to_file, time(nullptr)});

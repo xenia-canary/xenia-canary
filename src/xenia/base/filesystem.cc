@@ -98,6 +98,16 @@ std::vector<FileInfo> FindFileWithName(const std::filesystem::path& path,
   return filtered_entries;
 }
 
+bool IsSamePath(const std::filesystem::path& lhs,
+                const std::filesystem::path& rhs) {
+  if (lhs.lexically_normal() == rhs.lexically_normal()) {
+    return true;
+  }
+
+  std::error_code ec = {};
+  return std::filesystem::equivalent(lhs, rhs, ec);
+}
+
 bool Copy(const std::filesystem::path& source,
           const std::filesystem::path& destination, uint64_t& progress,
           size_t copy_chunk) {

@@ -69,6 +69,9 @@ int64_t Tell(FILE* file);
 // undefined.
 bool TruncateStdioFile(FILE* file, uint64_t length);
 
+bool IsSamePath(const std::filesystem::path& lhs,
+                const std::filesystem::path& rhs);
+
 // Copy file from source to destination in defined chunks and optional progress
 // tracking.
 bool Copy(const std::filesystem::path& source,
