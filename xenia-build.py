@@ -20,6 +20,7 @@ from shutil import rmtree, which
 import subprocess
 import sys
 import stat
+from time import monotonic
 from xml.etree import ElementTree
 import enum
 
@@ -1264,6 +1265,18 @@ class BaseBuildCommand(Command):
         return result
 
 
+def format_duration(seconds):
+    """Formats a duration as e.g. "1h 02m 05s", "2m 05s" or "5.3s".
+    """
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes:02}m {seconds:02}s"
+    return f"{minutes}m {seconds:02}s"
+
+
 class BuildCommand(BaseBuildCommand):
     """'build' command.
     """
@@ -1278,7 +1291,9 @@ class BuildCommand(BaseBuildCommand):
     def execute(self, args, pass_args, cwd):
         print(f"Building {args['config']}...\n")
 
+        start_time = monotonic()
         result = super(BuildCommand, self).execute(args, pass_args, cwd)
+        print(f"\nBuild took {format_duration(monotonic() - start_time)}")
 
         print_status(ResultStatus.SUCCESS if not result else ResultStatus.FAILURE)
 
