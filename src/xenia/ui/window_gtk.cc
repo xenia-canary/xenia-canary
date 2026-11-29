@@ -7,6 +7,8 @@
  ******************************************************************************
  */
 
+#include <algorithm>
+
 #include <X11/Xlib-xcb.h>
 #include <gdk/gdkx.h>
 #include <xcb/xcb.h>
@@ -119,10 +121,9 @@ bool GTKWindow::OpenImpl() {
   {
     WindowDestructionReceiver destruction_receiver(this);
 
-    // TODO(Triang3l): Report the desired client area size.
-
     GtkAllocation drawing_area_allocation;
     gtk_widget_get_allocation(drawing_area_, &drawing_area_allocation);
+    ReportDesiredLogicalSize(drawing_area_allocation);
     OnActualSizeUpdate(uint32_t(drawing_area_allocation.width),
                        uint32_t(drawing_area_allocation.height),
                        WindowResizeAction::kManual, destruction_receiver);
@@ -365,16 +366,26 @@ void GTKWindow::HandleSizeUpdate(
     return;
   }
 
-  // TODO(Triang3l): Report the desired client area size.
-
   GtkAllocation drawing_area_allocation;
   gtk_widget_get_allocation(drawing_area_, &drawing_area_allocation);
+  ReportDesiredLogicalSize(drawing_area_allocation);
   OnActualSizeUpdate(uint32_t(drawing_area_allocation.width),
                      uint32_t(drawing_area_allocation.height),
                      WindowResizeAction::kManual, destruction_receiver);
   if (destruction_receiver.IsWindowDestroyedOrClosed()) {
     return;
   }
+}
+
+void GTKWindow::ReportDesiredLogicalSize(
+    const GtkAllocation& drawing_area_allocation) {
+  if (IsFullscreen() || gtk_window_is_maximized(GTK_WINDOW(window_))) {
+    return;
+  }
+
+  OnDesiredLogicalSizeUpdate(
+      SizeToLogical(uint32_t(std::max(drawing_area_allocation.width, 0))),
+      SizeToLogical(uint32_t(std::max(drawing_area_allocation.height, 0))));
 }
 
 void GTKWindow::BeginBatchedSizeUpdate() {

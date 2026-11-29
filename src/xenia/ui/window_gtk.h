@@ -55,6 +55,7 @@ class GTKWindow : public Window {
 
  private:
   void HandleSizeUpdate(WindowDestructionReceiver& destruction_receiver);
+  void ReportDesiredLogicalSize(const GtkAllocation& drawing_area_allocation);
   // For updating multiple factors that may influence the window size at once,
   // without handling the configure event multiple times (that may not only
   // result in wasted handling, but also in the state potentially changed to an
