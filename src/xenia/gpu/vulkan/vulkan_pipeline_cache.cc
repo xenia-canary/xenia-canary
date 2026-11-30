@@ -3697,6 +3697,9 @@ void VulkanPipelineCache::InitializeShaderStorage(
 }
 
 void VulkanPipelineCache::ShutdownShaderStorage() {
+  // Creation threads use vk_pipeline_cache_, which is saved and recreated.
+  AwaitPipelineCompletion();
+
   // Save VkPipelineCache to disk before shutting down storage.
   if (vk_pipeline_cache_ != VK_NULL_HANDLE &&
       !vk_pipeline_cache_path_.empty()) {

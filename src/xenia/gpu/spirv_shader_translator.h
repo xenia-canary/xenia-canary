@@ -31,11 +31,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   union Modification {
     // If anything in this is structure is changed in a way not compatible with
     // the previous layout, invalidate the pipeline storages by increasing this
-    // version number (0xYYYYMMDD)!
-    // TODO(Triang3l): Change to 0xYYYYMMDD once it's out of the rapid
-    // prototyping stage (easier to do small granular updates with an
-    // incremental counter).
-    static constexpr uint32_t kVersion = 19;
+    // version number (0xYYYYMMDD)! The pipeline storage version is the
+    // maximum of this and PipelineDescription::kVersion, so this must be a
+    // date too, otherwise increasing it has no effect.
+    static constexpr uint32_t kVersion = 0x20261130;
 
     enum class DepthStencilMode : uint32_t {
       kNoModifiers,
