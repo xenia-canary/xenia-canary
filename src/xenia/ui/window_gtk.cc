@@ -100,6 +100,12 @@ bool GTKWindow::OpenImpl() {
   g_signal_connect(G_OBJECT(drawing_area_), "draw", G_CALLBACK(DrawHandler),
                    reinterpret_cast<gpointer>(this));
 
+  gtk_drag_dest_set(window_, GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
+  gtk_drag_dest_add_uri_targets(window_);
+  g_signal_connect(G_OBJECT(window_), "drag-data-received",
+                   G_CALLBACK(DragDataReceivedHandler),
+                   reinterpret_cast<gpointer>(this));
+
   // Finally show all the widgets in the window, including the main menu.
   gtk_widget_show_all(window_);
 
@@ -984,6 +990,47 @@ gboolean GTKWindow::DrawingAreaEventHandlerThunk(GtkWidget* widget,
     return GDK_EVENT_PROPAGATE;
   }
   return window->DrawingAreaEventHandler(event);
+}
+
+void GTKWindow::DragDataReceivedHandler(GtkWidget* widget,
+                                        GdkDragContext* context, gint x, gint y,
+                                        GtkSelectionData* data, guint info,
+                                        guint time, gpointer user_data) {
+  auto* window = static_cast<GTKWindow*>(user_data);
+
+  if (!window || widget != window->window_) {
+    gtk_drag_finish(context, false, false, time);
+    return;
+  }
+
+  // Only the first dropped file is used (other files are ignored).
+  std::filesystem::path path;
+  gchar** uris = gtk_selection_data_get_uris(data);
+
+  if (uris) {
+    if (uris[0]) {
+      gchar* filename = g_filename_from_uri(uris[0], nullptr, nullptr);
+
+      if (filename) {
+        path = filename;
+        g_free(filename);
+      }
+    }
+
+    g_strfreev(uris);
+  }
+
+  // Finish the drag before notifying the listeners, as they may destroy the
+  // window.
+  gtk_drag_finish(context, !path.empty(), false, time);
+
+  if (path.empty()) {
+    return;
+  }
+
+  FileDropEvent e(window, path);
+  WindowDestructionReceiver destruction_receiver(window);
+  window->OnFileDrop(e, destruction_receiver);
 }
 
 gboolean GTKWindow::DrawHandler(GtkWidget* widget, cairo_t* cr,

@@ -81,6 +81,10 @@ class GTKWindow : public Window {
                                                GdkEvent* event,
                                                gpointer user_data);
   static gboolean DrawHandler(GtkWidget* widget, cairo_t* cr, gpointer data);
+  static void DragDataReceivedHandler(GtkWidget* widget,
+                                      GdkDragContext* context, gint x, gint y,
+                                      GtkSelectionData* data, guint info,
+                                      guint time, gpointer user_data);
   static gboolean PaintIdleHandler(gpointer data);
 
   // Non-owning (initially floating) references to the widgets.
