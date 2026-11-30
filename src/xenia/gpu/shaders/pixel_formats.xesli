@@ -414,7 +414,7 @@ float4_xe XeUnpackR10G10B10A2Float(uint p) {
                    float(p >> 30u) * (1.0f / 3.0f));
 }
 
-// http://web.archive.org/web/20180826210254/https://www.students.science.uu.nl/~3220516/advancedgraphics/papers/inferred_lighting.pdf
+// https://web.archive.org/web/20180826210254/https://www.students.science.uu.nl/~3220516/advancedgraphics/papers/inferred_lighting.pdf
 // "The format of the DSF buffer (two 16 bit channels) in EDRAM is fixed point
 //  with a range of -32 to 32. The corresponding texture format is fixed point
 //  with a range of 0 to 1. This requires the shader to scale the shader output

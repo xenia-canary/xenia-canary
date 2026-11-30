@@ -559,8 +559,8 @@ dword_result_t XamFree_entry(lpdword_t ptr) {
 }
 DECLARE_XAM_EXPORT1(XamFree, kMemory, kImplemented);
 
-// http://www.noxa.org/blog/2011/02/28/building-an-xbox-360-emulator-part-3-feasibilityos/
-// http://www.noxa.org/blog/2011/08/13/building-an-xbox-360-emulator-part-5-xex-files/
+// https://web.archive.org/web/20221206101519/http://www.noxa.org/blog/2011/02/28/building-an-xbox-360-emulator-part-3-feasibilityos/
+// https://web.archive.org/web/20230205100424/http://www.noxa.org/blog/2011/08/13/building-an-xbox-360-emulator-part-5-xex-files/
 dword_result_t RtlSleep_entry(dword_t dwMilliseconds, dword_t bAlertable) {
   uint64_t delay{};
 

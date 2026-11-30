@@ -4323,7 +4323,7 @@ XE_NOINLINE void D3D12CommandProcessor::UpdateSystemConstantValues_Impl(
     flags |= DxbcShaderTranslator::kSysFlag_SharedMemoryIsUAV;
   }
   // W0 division control.
-  // http://www.x.org/docs/AMD/old/evergreen_3D_registers_v2.pdf
+  // https://www.x.org/docs/AMD/old/evergreen_3D_registers_v2.pdf
   // 8: VTX_XY_FMT = true: the incoming XY have already been multiplied by 1/W0.
   //               = false: multiply the X, Y coordinates by 1/W0.
   // 9: VTX_Z_FMT = true: the incoming Z has already been multiplied by 1/W0.

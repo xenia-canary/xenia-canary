@@ -4866,7 +4866,7 @@ void VulkanCommandProcessor::UpdateDynamicState(
   const RegisterFile& regs = *register_file_;
 
   // Window parameters.
-  // http://ftp.tku.edu.tw/NetBSD/NetBSD-current/xsrc/external/mit/xf86-video-ati/dist/src/r600_reg_auto_r6xx.h
+  // https://web.archive.org/web/20180130123734/http://ftp.tku.edu.tw/NetBSD/NetBSD-current/xsrc/external/mit/xf86-video-ati/dist/src/r600_reg_auto_r6xx.h
   // See r200UpdateWindow:
   // https://github.com/freedreno/mesa/blob/master/src/mesa/drivers/dri/r200/r200_state.c
   auto pa_sc_window_offset = regs.Get<reg::PA_SC_WINDOW_OFFSET>();
@@ -5196,7 +5196,7 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     }
   }
   // W0 division control.
-  // http://www.x.org/docs/AMD/old/evergreen_3D_registers_v2.pdf
+  // https://www.x.org/docs/AMD/old/evergreen_3D_registers_v2.pdf
   // 8: VTX_XY_FMT = true: the incoming XY have already been multiplied by 1/W0.
   //               = false: multiply the X, Y coordinates by 1/W0.
   // 9: VTX_Z_FMT = true: the incoming Z has already been multiplied by 1/W0.

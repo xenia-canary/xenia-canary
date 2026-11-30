@@ -29,7 +29,7 @@
 //
 // The behavior and the parameters of some of the instructions were previously
 // documented on MSDN in the XNA Game Studio programming guide:
-// http://web.archive.org/web/20081211005537/http://msdn.microsoft.com/en-us/library/bb313877.aspx
+// https://web.archive.org/web/20081211005537/http://msdn.microsoft.com/en-us/library/bb313877.aspx
 //
 // A great amount of documentation, such as the R400 sequencer specification and
 // the official emulator code, was made available during the LG Electronics,
@@ -526,7 +526,7 @@ inline void UnpackControlFlowInstructions(const uint32_t* dwords,
 enum class FetchOpcode : uint32_t {
   kVertexFetch = 0,
 
-  // http://web.archive.org/web/20090514012026/http://msdn.microsoft.com/en-us/library/bb313957.aspx
+  // https://web.archive.org/web/20090514012026/http://msdn.microsoft.com/en-us/library/bb313957.aspx
   //
   // Parameters:
   // - UnnormalizedTextureCoords = false (default) / true.
@@ -597,14 +597,14 @@ enum class FetchOpcode : uint32_t {
 
   // Gets the fraction of border color that would be blended into the texture
   // data at the specified coordinates into the X component of the destination.
-  // http://web.archive.org/web/20090512001222/http://msdn.microsoft.com/en-us/library/bb313945.aspx
+  // https://web.archive.org/web/20090512001222/http://msdn.microsoft.com/en-us/library/bb313945.aspx
   //
   // According to MSDN, this may take all the parameters that tfetch takes.
   kGetTextureBorderColorFrac = 16,
 
   // Gets the LOD for all of the pixels in the quad at the specified coordinates
   // into the X component of the destination.
-  // http://web.archive.org/web/20090511233056/http://msdn.microsoft.com/en-us/library/bb313949.aspx
+  // https://web.archive.org/web/20090511233056/http://msdn.microsoft.com/en-us/library/bb313949.aspx
   //
   // According to MSDN, the only valid parameters for this are
   // UnnormalizedTextureCoords, AnisoFilter, VolMagFilter and VolMinFilter.
@@ -642,7 +642,7 @@ enum class FetchOpcode : uint32_t {
   kGetTextureGradients = 18,
 
   // Gets the weights used in a bilinear fetch.
-  // http://web.archive.org/web/20090511230938/http://msdn.microsoft.com/en-us/library/bb313953.aspx
+  // https://web.archive.org/web/20090511230938/http://msdn.microsoft.com/en-us/library/bb313953.aspx
   // X - horizontal lerp factor.
   // Y - vertical lerp factor.
   // Z - depth lerp factor.
@@ -727,7 +727,7 @@ struct alignas(uint32_t) VertexFetchInstruction {
   // Otherwise, it's floored (rounded towards negative infinity).
   // Applicable only to vfetch_full (the address from vfetch_full is reused in
   // vfetch_mini).
-  // http://web.archive.org/web/20090914055358/http://msdn.microsoft.com/en-us/library/bb313960.aspx
+  // https://web.archive.org/web/20090914055358/http://msdn.microsoft.com/en-us/library/bb313960.aspx
   bool is_index_rounded() const { return data_.is_index_rounded == 1; }
   // Dword stride, [0, 255].
   // Applicable only to vfetch_full (the address from vfetch_full is reused in
@@ -825,7 +825,7 @@ struct alignas(uint32_t) TextureFetchInstruction {
     return data_.sample_location;
   }
   float lod_bias() const {
-    // http://web.archive.org/web/20090514012026/http://msdn.microsoft.com:80/en-us/library/bb313957.aspx
+    // https://web.archive.org/web/20090514012026/http://msdn.microsoft.com:80/en-us/library/bb313957.aspx
     return data_.lod_bias * (1.0f / 16.0f);
   }
   float offset_x() const { return data_.offset_x * 0.5f; }
@@ -986,7 +986,7 @@ static_assert_size(FetchInstruction, sizeof(uint32_t) * 3);
 //   - +0 + -0 is +0, so multiply-add should not be replaced with conditional
 //     move of the third operand in case of zero multiplicands, because the term
 //     may be -0, while the result should be +0 in this case.
-//   http://developer.amd.com/wordpress/media/2013/10/R5xx_Acceleration_v1.5.pdf
+//   https://web.archive.org/web/20221222182549/http://developer.amd.com/wordpress/media/2013/10/R5xx_Acceleration_v1.5.pdf
 //   Multiply-add also appears to be not fused; the SM3 behavior instruction on
 //   GCN is called v_mad_legacy_f32, not v_fma_legacy_f32 (in 2012-2020, before
 //   RDNA 2, which removed v_mad_f32 as well) - shader translators should not
@@ -1500,7 +1500,7 @@ enum class AluVectorOpcode : uint32_t {
   // order as provided in the beginning of this comment, further proven by
   // assembling PC shader assembly using XNA, with Shader Model 2 dp2add being
   // translated directly into Xenos dp2add without additional swizzling).
-  // http://web.archive.org/web/20100705150552/http://msdn.microsoft.com/en-us/library/bb313922.aspx
+  // https://web.archive.org/web/20100705150552/http://msdn.microsoft.com/en-us/library/bb313922.aspx
   kDp2Add = 17,
 
   // Cube Map
@@ -1534,7 +1534,7 @@ enum class AluVectorOpcode : uint32_t {
   //     rcp r0.z, r0_abs.z
   //     mad r0.xy, r0, r0.zzzw, 1.5f
   //     tfetchCube r0, r0.yxw, tf0
-  // http://web.archive.org/web/20100705154143/http://msdn.microsoft.com/en-us/library/bb313921.aspx
+  // https://web.archive.org/web/20100705154143/http://msdn.microsoft.com/en-us/library/bb313921.aspx
   // On GCN, the sequence is the same, so GCN documentation can be used as a
   // reference (tfetchCube doesn't accept the ST as if the texture was a 2D
   // array in XY exactly, to get texture array ST, 1 must be subtracted from its
@@ -1701,7 +1701,7 @@ enum class AluVectorOpcode : uint32_t {
   // if (SQResultF > 255.0) {
   //   SQResultF = 255.0;
   // }
-  // http://web.archive.org/web/20100705151335/http://msdn.microsoft.com:80/en-us/library/bb313931.aspx
+  // https://web.archive.org/web/20100705151335/http://msdn.microsoft.com:80/en-us/library/bb313931.aspx
   // However, using NaN as an address would be unusual.
   kMaxA = 29,
 };

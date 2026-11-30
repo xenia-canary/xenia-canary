@@ -698,7 +698,7 @@ struct VECTOR_ADD
                   // If result is smaller than either of the inputs, we've
                   // overflowed (only need to check one input)
                   // if (src1 > res) then overflowed
-                  // http://locklessinc.com/articles/sat_arithmetic/
+                  // https://locklessinc.com/articles/sat_arithmetic/
                   // chrispy: todo - add xop stuff here
                   e.vpxor(e.xmm2, src1, e.GetXmmConstPtr(XMMSignMaskI32));
                   e.vpxor(e.xmm0, e.xmm1, e.GetXmmConstPtr(XMMSignMaskI32));
@@ -724,7 +724,7 @@ struct VECTOR_ADD
                   // Overflow results if two inputs are the same sign and the
                   // result isn't the same sign. if ((s32b)(~(src1 ^ src2) &
                   // (src1 ^ res)) < 0) then overflowed
-                  // http://locklessinc.com/articles/sat_arithmetic/
+                  // https://locklessinc.com/articles/sat_arithmetic/
                   e.vpxor(e.xmm2, src1, src2);
                   e.vpxor(e.xmm3, src1, e.xmm1);
                   e.vpandn(e.xmm2, e.xmm2, e.xmm3);
@@ -817,7 +817,7 @@ struct VECTOR_SUB
                   // If result is greater than either of the inputs, we've
                   // underflowed (only need to check one input)
                   // if (res > src1) then underflowed
-                  // http://locklessinc.com/articles/sat_arithmetic/
+                  // https://locklessinc.com/articles/sat_arithmetic/
                   e.vpxor(e.xmm2, src1, e.GetXmmConstPtr(XMMSignMaskI32));
                   e.vpxor(e.xmm0, e.xmm1, e.GetXmmConstPtr(XMMSignMaskI32));
                   e.vpcmpgtd(e.xmm0, e.xmm0, e.xmm2);
@@ -844,7 +844,7 @@ struct VECTOR_SUB
                   // opposite. If signs are opposite and result sign isn't the
                   // same as src1's sign, we've overflowed. if ((s32b)((src1 ^
                   // src2) & (src1 ^ res)) < 0) then overflowed
-                  // http://locklessinc.com/articles/sat_arithmetic/
+                  // https://locklessinc.com/articles/sat_arithmetic/
                   e.vpxor(e.xmm2, src1, src2);
                   e.vpxor(e.xmm3, src1, e.xmm1);
                   e.vpand(e.xmm2, e.xmm2, e.xmm3);

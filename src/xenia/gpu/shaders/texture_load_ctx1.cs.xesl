@@ -10,7 +10,7 @@
 #include "pixel_formats.xesli"
 #include "texture_load.xesli"
 
-// http://fileadmin.cs.lth.se/cs/Personal/Michael_Doggett/talks/unc-xenos-doggett.pdf
+// https://fileadmin.cs.lth.se/cs/Personal/Michael_Doggett/talks/unc-xenos-doggett.pdf
 // CXT1 is like DXT3/5 color, but 2-component and with 8:8 endpoints rather than
 // 5:6:5.
 //

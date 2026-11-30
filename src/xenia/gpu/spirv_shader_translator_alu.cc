@@ -72,7 +72,7 @@ void SpirvShaderTranslator::ProcessAluInstruction(
   // multiplication, division, modulo - see isArithmeticOperation in
   // propagateNoContraction of glslang; though for some reason it's not applied
   // to SPIR-V OpDot, at least in the February 16, 2020 version installed on
-  // http://shader-playground.timjones.io/) must have the NoContraction
+  // https://shader-playground.timjones.io/) must have the NoContraction
   // decoration to prevent reordering to make sure floating-point calculations
   // are optimized predictably and exactly the same in different shaders to
   // allow for multipass rendering (in addition to the Invariant decoration on
