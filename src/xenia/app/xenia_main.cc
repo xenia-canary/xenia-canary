@@ -34,6 +34,10 @@
 #include "xenia/ui/windowed_app_context.h"
 #include "xenia/vfs/devices/host_path_device.h"
 
+#if XE_PLATFORM_LINUX
+#include "xenia/ui/desktop_entry_gtk.h"
+#endif  // XE_PLATFORM_LINUX
+
 // Available audio systems:
 #include "xenia/apu/nop/nop_audio_system.h"
 #if !XE_PLATFORM_ANDROID
@@ -502,6 +506,10 @@ bool EmulatorApp::OnInitialize() {
   XELOGI("Storage root: {}", storage_root);
 
   config::SetupConfig(storage_root);
+
+#if XE_PLATFORM_LINUX
+  xe::ui::InstallDesktopEntry();
+#endif  // XE_PLATFORM_LINUX
 
 #if XE_PLATFORM_WIN32
   xe::RequestWin32HighPerformance();
