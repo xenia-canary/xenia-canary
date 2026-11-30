@@ -133,15 +133,23 @@ function(xe_target_defaults target)
   endif()
 endfunction()
 
-# xe_embed_binary_assets(target source_dir output_namespace)
+# xe_embed_binary_assets(target source_dir output_namespace [file...])
 #
-# Embeds every file in source_dir as a static byte array in a generated
+# Embeds every file in source_dir, or only the given files in it when any
+# are listed after output_namespace, as a static byte array in a generated
 # embedded_<namespace>.{h,cc} pair. Symbol names mirror the filename with
 # '-' and '.' replaced by '_'. Generated files land in the build dir and
 # are added to target's sources / include path. Adding, removing or
 # changing an asset re-runs configure on the next build.
 function(xe_embed_binary_assets target source_dir output_namespace)
-  file(GLOB asset_files CONFIGURE_DEPENDS "${source_dir}/*")
+  if(ARGN)
+    set(asset_files "")
+    foreach(name ${ARGN})
+      list(APPEND asset_files "${source_dir}/${name}")
+    endforeach()
+  else()
+    file(GLOB asset_files CONFIGURE_DEPENDS "${source_dir}/*")
+  endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
       ${asset_files})
   set(header_path "${CMAKE_CURRENT_BINARY_DIR}/embedded_${output_namespace}.h")

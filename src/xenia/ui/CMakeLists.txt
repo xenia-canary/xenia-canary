@@ -21,4 +21,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # Japanese glyphs for ImGui. fontconfig's CJK match is often a CFF or
   # variable font that stb_truetype cannot load (see LoadJapaneseFont).
   xe_embed_binary_assets(xenia-ui "${PROJECT_SOURCE_DIR}/assets/font" font)
+  # Default window icons, as GTK has no executable resource to take them from.
+  xe_embed_binary_assets(xenia-ui "${PROJECT_SOURCE_DIR}/assets/icon" icon
+      16.png 32.png 48.png 64.png 128.png 256.png)
 endif()

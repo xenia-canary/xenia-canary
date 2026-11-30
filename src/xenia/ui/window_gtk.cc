@@ -20,8 +20,59 @@
 #include "xenia/ui/virtual_key.h"
 #include "xenia/ui/window_gtk.h"
 
+#include "embedded_icon.h"
+
 namespace xe {
 namespace ui {
+
+static GdkPixbuf* LoadPixbuf(const void* buffer, size_t size) {
+  GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+  bool written = gdk_pixbuf_loader_write(
+      loader, static_cast<const guchar*>(buffer), size, nullptr);
+
+  // The loader must be closed even after a failed write.
+  bool closed = gdk_pixbuf_loader_close(loader, nullptr);
+  GdkPixbuf* pixbuf = nullptr;
+
+  if (written && closed) {
+    pixbuf = gdk_pixbuf_loader_get_pixbuf(loader);
+
+    if (pixbuf) {
+      g_object_ref(pixbuf);
+    }
+  }
+
+  g_object_unref(loader);
+  return pixbuf;
+}
+
+static void SetDefaultIconsOnce() {
+  static bool attempted = false;
+
+  if (attempted) {
+    return;
+  }
+
+  attempted = true;
+  GList* icons = nullptr;
+
+  for (size_t i = 0; i < embedded_icon::kAllCount; ++i) {
+    const embedded_icon::Asset& asset = embedded_icon::kAll[i];
+    GdkPixbuf* icon = LoadPixbuf(asset.data, asset.size);
+
+    if (icon) {
+      icons = g_list_append(icons, icon);
+    }
+  }
+
+  if (!icons) {
+    XELOGW("Failed to decode the default window icons");
+    return;
+  }
+
+  gtk_window_set_default_icon_list(icons);
+  g_list_free_full(icons, g_object_unref);
+}
 
 std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
                                        const std::string_view title,
@@ -54,6 +105,8 @@ GTKWindow::~GTKWindow() {
 }
 
 bool GTKWindow::OpenImpl() {
+  SetDefaultIconsOnce();
+
   window_ = gtk_window_new(GTK_WINDOW_TOPLEVEL);
 
   gtk_window_set_title(GTK_WINDOW(window_), GetTitle().c_str());
