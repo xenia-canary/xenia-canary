@@ -11,10 +11,10 @@ on:
         description: 'LLVM Version'
         required: true
         type: string
-      ubuntu_base:
-        description: 'Ubuntu Base'
-        required: true
-        type: string
+
+env:
+  # Pinned so the cache below refreshes whenever this is bumped.
+  LINUXDEPLOY_VERSION: 1-alpha-20251107-1
 
 jobs:
   build:
@@ -39,14 +39,18 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/linuxdeploy
-          key: ${{ runner.os }}-linuxdeploy-tools
+          key: ${{ runner.os }}-linuxdeploy-${{ env.LINUXDEPLOY_VERSION }}
 
       - name: Setup build environment
         run: |-
+          UBUNTU_BASE=$(lsb_release -cs)
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          sudo apt-add-repository "deb http://apt.llvm.org/${{ inputs.ubuntu_base }}/ llvm-toolchain-${{ inputs.ubuntu_base }}-${{ inputs.llvm_version }} main"
+          sudo apt-add-repository "deb http://apt.llvm.org/${UBUNTU_BASE}/ llvm-toolchain-${UBUNTU_BASE}-${{ inputs.llvm_version }} main"
+          # The AppImage is built on an old LTS to keep its glibc floor low, but
+          # that LTS ships a libstdc++ too old for std::format, so take GCC 14's.
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
           sudo apt-get -y update
-          sudo apt-get -y install mesa-vulkan-drivers valgrind libc++-dev libc++abi-dev libgtk-3-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev libx11-xcb-dev clang-${{ inputs.llvm_version }} lld-${{ inputs.llvm_version }} spirv-tools libfuse2
+          sudo apt-get -y install mesa-vulkan-drivers valgrind libc++-dev libc++abi-dev g++-14 libgtk-3-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev libx11-xcb-dev clang-${{ inputs.llvm_version }} lld-${{ inputs.llvm_version }} spirv-tools libfuse2
 
           # Pin LLVM tools to the correct version so the system lld doesn't
           # use the older LLVM 17 gold plugin with clang-20 LTO bitcode. CMake
@@ -60,7 +64,7 @@ jobs:
           # Download linuxdeploy tools if not cached
           if [ "${{ steps.cache-linuxdeploy.outputs.cache-hit }}" != "true" ]; then
             mkdir -p ~/linuxdeploy
-            wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O ~/linuxdeploy/linuxdeploy
+            wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_VERSION}/linuxdeploy-x86_64.AppImage -O ~/linuxdeploy/linuxdeploy
             chmod +x ~/linuxdeploy/linuxdeploy
           fi
           echo "${HOME}/linuxdeploy" >> $GITHUB_PATH
@@ -91,6 +95,9 @@ jobs:
         env:
           CC: clang-${{ inputs.llvm_version }}
           CXX: clang++-${{ inputs.llvm_version }}
+          # Link the C++ runtime statically so the AppImage doesn't need the
+          # GLIBCXX version of the PPA's libstdc++ on the user's system.
+          LDFLAGS: -static-libstdc++ -static-libgcc
         run: ./xenia-build.py build --config=Release
 
       - name: Prepare AppImage
@@ -102,6 +109,13 @@ jobs:
             exit 1
           fi
           chmod +x $binary
+
+          glibc_floor=$(objdump -T $binary | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n1)
+          echo "Requires ${glibc_floor}"
+          if objdump -p $binary | grep -q 'NEEDED.*libstdc++'; then
+            echo "::error::Binary links libstdc++ dynamically."
+            exit 1
+          fi
 
           # Set up AppDir structure
           APPDIR=artifacts/xenia_canary
@@ -115,6 +129,9 @@ jobs:
           # Copy any extra runtime data directories alongside the binary
           find build/bin/Linux/Release -maxdepth 1 -type d ! -name Release -exec cp -r {} ${APPDIR}/usr/bin/ \;
 
+          artifact=xenia_canary_linux.AppImage
+          export LDAI_OUTPUT=$artifact
+
           # Build AppImage with linuxdeploy (requires absolute paths)
           linuxdeploy --appdir $APPDIR \
             --executable $binary \
@@ -122,16 +139,12 @@ jobs:
             --icon-file ${GITHUB_WORKSPACE}/assets/icon/256.png \
             --output appimage
 
-          # Find the generated AppImage and move to release directory
-          appimage_file=$(ls -1 *.AppImage | head -n1)
-          if [ -z "$appimage_file" ]; then
-            echo "::error::AppImage file not found after linuxdeploy"
+          if [ ! -f "$artifact" ]; then
+            echo "::error::$artifact not found after linuxdeploy"
             exit 1
           fi
 
-          chmod +x "$appimage_file"
-          artifact=xenia_canary_linux.AppImage
-          mv "$appimage_file" $artifact
+          chmod +x $artifact
           echo "path=$artifact" >> $GITHUB_OUTPUT
 
       - name: Upload Xenia Canary artifact

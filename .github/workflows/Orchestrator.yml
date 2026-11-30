@@ -50,9 +50,10 @@ jobs:
     if: ${{ !failure() && !cancelled() }}
     uses: ./.github/workflows/Linux_x86.yml
     with:
-      runs-on: ${{ needs.lint.outputs.runs-on }}
+      # The oldest supported LTS, as the AppImage needs the glibc of its build
+      # host. 22.04 keeps it working on Debian 12 and Ubuntu 22.04.
+      runs-on: ubuntu-22.04
       llvm_version: ${{ needs.lint.outputs.llvm_version }}
-      ubuntu_base: ${{ needs.lint.outputs.ubuntu_base }}
 
   # Uncomment when platform support is ready:
   # build-windows-arm64:
