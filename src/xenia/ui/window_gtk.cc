@@ -102,6 +102,11 @@ GTKWindow::~GTKWindow() {
     box_ = nullptr;
     gtk_widget_destroy(window);
   }
+
+  if (icon_) {
+    g_object_unref(icon_);
+    icon_ = nullptr;
+  }
 }
 
 bool GTKWindow::OpenImpl() {
@@ -110,6 +115,10 @@ bool GTKWindow::OpenImpl() {
   window_ = gtk_window_new(GTK_WINDOW_TOPLEVEL);
 
   gtk_window_set_title(GTK_WINDOW(window_), GetTitle().c_str());
+
+  if (icon_) {
+    gtk_window_set_icon(GTK_WINDOW(window_), icon_);
+  }
 
   // Create the vertical box container for the main menu and the drawing area.
   box_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -292,6 +301,33 @@ void GTKWindow::ApplyNewDesiredLogicalSize() {
 
 void GTKWindow::ApplyNewTitle() {
   gtk_window_set_title(GTK_WINDOW(window_), GetTitle().c_str());
+}
+
+void GTKWindow::LoadAndApplyIcon(const void* buffer, size_t size,
+                                 bool can_apply_state_in_current_phase) {
+  GdkPixbuf* new_icon = nullptr;
+
+  if (buffer && size) {
+    new_icon = LoadPixbuf(buffer, size);
+
+    if (!new_icon) {
+      XELOGW("Failed to decode the window icon");
+      return;
+    }
+  } else if (!icon_) {
+    return;
+  }
+
+  // A null icon makes GTK go back to the default icons.
+  if (window_) {
+    gtk_window_set_icon(GTK_WINDOW(window_), new_icon);
+  }
+
+  if (icon_) {
+    g_object_unref(icon_);
+  }
+
+  icon_ = new_icon;
 }
 
 void GTKWindow::ApplyNewMainMenu(MenuItem* old_main_menu) {

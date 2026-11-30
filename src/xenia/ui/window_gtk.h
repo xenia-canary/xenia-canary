@@ -44,6 +44,8 @@ class GTKWindow : public Window {
 
   void ApplyNewFullscreen() override;
   void ApplyNewTitle() override;
+  void LoadAndApplyIcon(const void* buffer, size_t size,
+                        bool can_apply_state_in_current_phase) override;
   void ApplyNewDesiredLogicalSize() override;
   void ApplyNewMainMenu(MenuItem* old_main_menu) override;
   // Mouse capture seems to happen implicitly compared to Windows.
@@ -91,6 +93,9 @@ class GTKWindow : public Window {
   GtkWidget* window_ = nullptr;
   GtkWidget* box_ = nullptr;
   GtkWidget* drawing_area_ = nullptr;
+
+  // Owning reference to the icon set with SetIcon, or null for the default.
+  GdkPixbuf* icon_ = nullptr;
 
   const std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 
