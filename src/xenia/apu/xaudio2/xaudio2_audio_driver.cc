@@ -28,16 +28,17 @@ class XAudio2AudioDriver::VoiceCallback : public api::IXAudio2VoiceCallback {
       : semaphore_(semaphore) {}
   ~VoiceCallback() {}
 
-  void OnStreamEnd() noexcept {}
-  void OnVoiceProcessingPassEnd() noexcept {}
-  void OnVoiceProcessingPassStart(uint32_t samples_required) noexcept {}
-  void OnBufferEnd(void* context) noexcept {
+  void OnStreamEnd() noexcept override {}
+  void OnVoiceProcessingPassEnd() noexcept override {}
+  void OnVoiceProcessingPassStart(uint32_t samples_required) noexcept override {
+  }
+  void OnBufferEnd(void* context) noexcept override {
     auto ret = semaphore_->Release(1, nullptr);
     assert_true(ret);
   }
-  void OnBufferStart(void* context) noexcept {}
-  void OnLoopEnd(void* context) noexcept {}
-  void OnVoiceError(void* context, HRESULT result) noexcept {}
+  void OnBufferStart(void* context) noexcept override {}
+  void OnLoopEnd(void* context) noexcept override {}
+  void OnVoiceError(void* context, HRESULT result) noexcept override {}
 
  private:
   xe::threading::Semaphore* semaphore_ = nullptr;
