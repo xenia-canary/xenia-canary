@@ -167,11 +167,17 @@ can't build Xenia with their default toolchain. CI builds on Ubuntu 24.04.
 <!--* [CodeLite](https://codelite.org) is supported. `xb devenv` will generate a workspace and attempt to open it. Your distribution's version may be out of date so check their website.
 * [CLion](https://www.jetbrains.com/clion/) can open the project folder directly, since the build is CMake-based. If `clion` is available inside `$PATH`, `xb devenv` will start it.-->
 
-Clang-19 or newer should be available from system repositories on all up to date distributions.
-You will also need some development libraries. To get them on an Ubuntu system:
+The build uses Clang 20. When `clang-20` is installed `xb` configures
+with it, otherwise with plain `clang`. Set `CC`/`CXX` to pick another
+compiler. If your distribution doesn't ship Clang 20, it's available from
+[apt.llvm.org](https://apt.llvm.org).
+
+You will also need some development libraries. `xb setup` installs whichever
+of them are missing through apt-get, dnf or pacman. Pass `--skip-deps` to
+skip this. To install them by hand on an Ubuntu system:
 
 ```sh
-sudo apt-get install build-essential mesa-vulkan-drivers valgrind libc++-dev libc++abi-dev libgtk-3-dev liblz4-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev libx11-xcb-dev clang-19 llvm-19 ninja-build
+sudo apt-get install build-essential pkg-config cmake ninja-build mesa-vulkan-drivers libc++-dev libc++abi-dev libgtk-3-dev liblz4-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev spirv-tools glslang-tools clang-20 lld-20 llvm-20
 ```
 
 SDL3 is taken from the system when it is installed (`libsdl3-dev`, Ubuntu 25.04

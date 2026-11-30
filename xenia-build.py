@@ -717,14 +717,297 @@ def git_submodule_update():
         ])
 
 
-def get_cc(cc=None):
-    if sys.platform == "linux":
-        if os.environ.get("CC"):
-            if "gcc" in os.environ.get("CC"):
-                return "gcc"
-        return "clang"
-    if sys.platform == "win32":
-        return "msc"
+# LLVM major version the Linux build uses, the same as CI (see
+# .github/workflows/Orchestrator.yml).
+LINUX_LLVM_VERSION = 20
+
+# Packages needed to build xenia on Linux, per package manager. Keep in sync
+# with docs/building.md.
+LINUX_DEPENDENCIES = {
+    "apt-get": [
+        "build-essential", "pkg-config", "cmake", "ninja-build",
+        "libc++-dev", "libc++abi-dev", "libgtk-3-dev", "liblz4-dev",
+        "libudev-dev", "libasound2-dev", "libpulse-dev", "libpipewire-0.3-dev",
+        "libvulkan-dev", "libx11-xcb-dev", "libxcb1-dev", "libfontconfig-dev",
+        "mesa-vulkan-drivers", "spirv-tools", "glslang-tools",
+    ],
+    "dnf": [
+        "gcc-c++", "make", "pkgconf-pkg-config", "cmake", "ninja-build",
+        "clang", "lld", "llvm", "compiler-rt",
+        "libcxx-devel", "libcxxabi-devel", "gtk3-devel", "lz4-devel",
+        "systemd-devel", "alsa-lib-devel", "pulseaudio-libs-devel",
+        "pipewire-devel", "vulkan-loader-devel", "libX11-devel",
+        "libxcb-devel", "fontconfig-devel",
+        "mesa-vulkan-drivers", "spirv-tools", "glslang",
+    ],
+    "pacman": [
+        "base-devel", "pkgconf", "cmake", "ninja",
+        "clang", "lld", "llvm", "compiler-rt",
+        "libc++", "gtk3", "lz4", "systemd-libs", "alsa-lib", "libpulse",
+        "pipewire", "vulkan-icd-loader", "vulkan-headers", "libx11", "libxcb",
+        "fontconfig", "spirv-tools", "glslang",
+    ],
+}
+
+# apt-get installs LLVM as versioned packages so the build gets the same
+# clang as CI whatever the distro's default is. dnf and pacman ship one
+# current LLVM, which is in the lists above.
+LINUX_APT_LLVM_PACKAGES = [
+    f"clang-{LINUX_LLVM_VERSION}", f"lld-{LINUX_LLVM_VERSION}",
+    f"llvm-{LINUX_LLVM_VERSION}",
+]
+LINUX_APT_LLVM_FALLBACK_PACKAGES = ["clang", "lld", "llvm"]
+
+# Oldest SPIRV-Tools version that can compile the shaders, as (major, minor).
+LINUX_MIN_SPIRV_TOOLS_VERSION = (2026, 1)
+
+
+def is_linux_package_installed(package_manager, package):
+    """Checks whether a system package is installed.
+
+    Args:
+      package_manager: Key of LINUX_DEPENDENCIES.
+      package: Package name.
+
+    Returns:
+      True if the package is installed.
+    """
+    query = {
+        "apt-get": ["dpkg-query", "-W", "-f=${Status}", package],
+        "dnf": ["rpm", "-q", package],
+        "pacman": ["pacman", "-Q", package],
+    }[package_manager]
+
+    result = subprocess.run(query, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True)
+    if result.returncode != 0:
+        return False
+
+    # dpkg also knows about packages that were removed but not purged.
+    if package_manager == "apt-get":
+        return result.stdout.strip() == "install ok installed"
+
+    return True
+
+
+def get_tool_version(command):
+    """Runs a --version style command and returns the first version number.
+
+    Args:
+      command: Command to run, as a list of parameters.
+
+    Returns:
+      A (major, minor) tuple, or None if the tool is missing or prints no
+      version.
+    """
+    if not has_bin(command[0]):
+        return None
+
+    try:
+        output = subprocess.run(command, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True).stdout
+    except OSError:
+        return None
+
+    versions = re_findall(r"(\d+)\.(\d+)", output)
+    if not versions:
+        return None
+    major, minor = versions[0]
+
+    return int(major), int(minor)
+
+
+def format_version(version):
+    """Formats a (major, minor) tuple as "major.minor"."""
+    return f"{version[0]}.{version[1]}"
+
+
+def is_apt_package_available(package):
+    """Checks whether apt can install a package from the configured sources.
+
+    Args:
+      package: Package name.
+
+    Returns:
+      True if apt has an installation candidate for the package.
+    """
+    result = subprocess.run(["apt-cache", "policy", package],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True)
+    if result.returncode != 0:
+        return False
+    candidates = re_findall(r"Candidate:\s*(\S+)", result.stdout)
+
+    return bool(candidates) and candidates[0] != "(none)"
+
+
+def get_linux_dependencies(package_manager, warn=True):
+    """Returns the packages to install for a package manager.
+
+    Args:
+      package_manager: Key of LINUX_DEPENDENCIES.
+      warn: Whether to warn when apt falls back to the default clang.
+
+    Returns:
+      A list of package names.
+    """
+    packages = list(LINUX_DEPENDENCIES[package_manager])
+    if package_manager != "apt-get":
+        return packages
+
+    if all(is_apt_package_available(package)
+           for package in LINUX_APT_LLVM_PACKAGES):
+        return packages + LINUX_APT_LLVM_PACKAGES
+
+    if warn:
+        print_warning(
+            f"clang-{LINUX_LLVM_VERSION} isn't available from your apt "
+            f"sources, installing the distro's default clang instead. CI "
+            f"builds with clang-{LINUX_LLVM_VERSION}, which you can get from "
+            f"apt.llvm.org.")
+
+    return packages + LINUX_APT_LLVM_FALLBACK_PACKAGES
+
+
+def check_linux_tool_versions():
+    """Warns when SPIRV-Tools is missing or too old to compile the shaders.
+    """
+    spirv_version = get_tool_version(["spirv-opt", "--version"])
+    if not spirv_version:
+        print_warning(
+            "spirv-opt not found. Install the Vulkan SDK from LunarG and set "
+            "VULKAN_SDK, see docs/building.md.")
+    elif spirv_version < LINUX_MIN_SPIRV_TOOLS_VERSION:
+        print_warning(
+            f"spirv-opt {format_version(spirv_version)} is older than "
+            f"{format_version(LINUX_MIN_SPIRV_TOOLS_VERSION)} and can't "
+            f"compile the shaders. Install the Vulkan SDK from LunarG and set "
+            f"VULKAN_SDK, see docs/building.md.")
+
+
+def get_missing_linux_dependencies(package_manager, warn=True):
+    """Returns the build dependencies that aren't installed.
+
+    Args:
+      package_manager: Key of LINUX_DEPENDENCIES.
+      warn: Passed on to get_linux_dependencies.
+
+    Returns:
+      A list of package names.
+    """
+    return [package
+            for package in get_linux_dependencies(package_manager, warn)
+            if not is_linux_package_installed(package_manager, package)]
+
+
+def run_as_root(command):
+    """Runs a command as root, through sudo unless already running as root.
+
+    Args:
+      command: Command to run, as a list of parameters.
+
+    Returns:
+      The command's exit code, or 1 if sudo is needed but missing.
+    """
+    if os.geteuid() != 0:
+        if not has_bin("sudo"):
+            print_error(
+                "sudo not found. Install the missing packages as root, or run "
+                "this as root.")
+            return 1
+        command = ["sudo", *command]
+
+    return shell_call(command, throw_on_error=False)
+
+
+def install_linux_dependencies():
+    """Installs the system packages needed to build xenia on Linux.
+
+    Picks apt-get, dnf or pacman, whichever is present, and installs only the
+    packages that are missing, through sudo unless already running as root.
+
+    Returns:
+      0 on success or when there is nothing to do, non-zero on error.
+    """
+    if sys.platform != "linux" or host_linux_platform_is_android:
+        return 0
+
+    package_manager = next(
+        (name for name in LINUX_DEPENDENCIES if has_bin(name)), None)
+    if not package_manager:
+        print_warning(
+            "No supported package manager found (apt-get, dnf or pacman). "
+            "Install the dependencies listed in docs/building.md by hand.")
+        return 0
+
+    # On apt the list may be picked again after refreshing the package lists
+    # below, so only that second pick warns about the clang fallback.
+    missing = get_missing_linux_dependencies(
+        package_manager, warn=package_manager != "apt-get")
+
+    # apt only knows what its package lists hold, which may be stale. Refresh
+    # them before installing, and pick the packages again since
+    # clang-<version> may only show up afterwards.
+    if package_manager == "apt-get" and missing:
+        print("  updating apt package lists")
+        ret = run_as_root(["apt-get", "update"])
+        if ret:
+            print_error("Updating the apt package lists failed.")
+            return ret
+        missing = get_missing_linux_dependencies(package_manager)
+
+    if not missing:
+        print("  all dependencies already installed")
+        check_linux_tool_versions()
+        return 0
+
+    print(f"  missing: {' '.join(missing)}")
+    if package_manager == "pacman":
+        command = ["pacman", "-S", "--needed", *missing]
+    else:
+        command = [package_manager, "install", *missing]
+
+    ret = run_as_root(command)
+    if ret:
+        print_error("Installing dependencies failed.")
+        return ret
+
+    check_linux_tool_versions()
+
+    return 0
+
+
+def get_linux_compilers(cc=None):
+    """Picks the C and C++ compilers for a non-Windows build.
+
+    Args:
+      cc: Toolchain from --cc ("clang" or "gcc"), or None.
+
+    Returns:
+      A (c_compiler, cxx_compiler) tuple. CC and CXX win when set, then
+      clang-<LINUX_LLVM_VERSION> when installed, then plain clang.
+    """
+    if cc == "gcc":
+        return "gcc", "g++"
+
+    if not cc and os.environ.get("CC"):
+        c_compiler = os.environ["CC"]
+        cxx_compiler = os.environ.get("CXX")
+        if cxx_compiler:
+            return c_compiler, cxx_compiler
+        if "gcc" in c_compiler:
+            return c_compiler, "g++"
+        if "clang" in c_compiler:
+            return c_compiler, c_compiler.replace("clang", "clang++", 1)
+        return c_compiler, "clang++"
+
+    versioned_c = f"clang-{LINUX_LLVM_VERSION}"
+    versioned_cxx = f"clang++-{LINUX_LLVM_VERSION}"
+    if has_bin(versioned_c) and has_bin(versioned_cxx):
+        return versioned_c, versioned_cxx
+
+    return "clang", "clang++"
+
 
 def get_clang_format_binary():
     """Finds a clang-format binary. Aborts if none is found.
@@ -733,6 +1016,15 @@ def get_clang_format_binary():
       A path to the clang-format executable.
     """
     clang_format_version_min = 19
+
+    preferred_binary = f"clang-format-{LINUX_LLVM_VERSION}"
+    if has_bin(preferred_binary):
+        try:
+            print(subprocess.check_output([preferred_binary, "--version"],
+                                          text=True))
+            return preferred_binary
+        except (OSError, subprocess.CalledProcessError):
+            pass
 
     # Build list of all potential clang-format binaries
     all_binaries = []
@@ -844,10 +1136,7 @@ def run_cmake_configure(build_type="Release", cc=None, build_tests=False,
         "-G", "Ninja Multi-Config",
     ]
     if sys.platform != "win32":
-        if not cc:
-            cc = get_cc(cc=cc)
-        c_compiler = cc or os.environ.get("CC", "clang")
-        cxx_compiler = (cc + "++") if cc else os.environ.get("CXX", "clang++")
+        c_compiler, cxx_compiler = get_linux_compilers(cc)
         args += [
             f"-DCMAKE_C_COMPILER={c_compiler}",
             f"-DCMAKE_CXX_COMPILER={cxx_compiler}",
@@ -1104,6 +1393,9 @@ class SetupCommand(Command):
         self.parser.add_argument(
             "--target-arch", type=normalize_target_arch, default=None,
             help="Target architecture (arm64/aarch64, x64/amd64/x86_64/x86).")
+        self.parser.add_argument(
+            "--skip-deps", action="store_true",
+            help="Don't install the system packages needed to build (Linux).")
 
     def execute(self, args, pass_args, cwd):
         print("Setting up the build environment...\n")
@@ -1114,6 +1406,12 @@ class SetupCommand(Command):
             git_submodule_update()
         else:
             print_warning("Git not available or not a repository. Dependencies may be missing.")
+        if sys.platform == "linux" and not args["skip_deps"]:
+            print("\n- installing system dependencies...")
+            ret = install_linux_dependencies()
+            if ret:
+                print_status(ResultStatus.FAILURE)
+                return ret
 
         print("\n- running cmake configure...")
         ret = run_cmake_configure(target_arch=args["target_arch"])
