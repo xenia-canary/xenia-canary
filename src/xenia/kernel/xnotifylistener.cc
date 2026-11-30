@@ -20,7 +20,7 @@ namespace kernel {
 XNotifyListener::XNotifyListener(KernelState* kernel_state)
     : XObject(kernel_state, kObjectType) {}
 
-XNotifyListener::~XNotifyListener() {}
+XNotifyListener::~XNotifyListener() = default;
 
 void XNotifyListener::Initialize(uint64_t mask, uint32_t is_system,
                                  uint32_t max_version) {

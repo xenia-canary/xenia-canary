@@ -26,7 +26,7 @@ class XAudio2AudioDriver::VoiceCallback : public api::IXAudio2VoiceCallback {
  public:
   explicit VoiceCallback(xe::threading::Semaphore* semaphore)
       : semaphore_(semaphore) {}
-  ~VoiceCallback() {}
+  ~VoiceCallback() = default;
 
   void OnStreamEnd() noexcept override {}
   void OnVoiceProcessingPassEnd() noexcept override {}

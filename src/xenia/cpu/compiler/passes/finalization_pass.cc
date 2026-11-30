@@ -27,7 +27,7 @@ using xe::cpu::hir::HIRBuilder;
 
 FinalizationPass::FinalizationPass() : CompilerPass() {}
 
-FinalizationPass::~FinalizationPass() {}
+FinalizationPass::~FinalizationPass() = default;
 
 bool FinalizationPass::Run(HIRBuilder* builder) {
   // Process the HIR and prepare it for lowering.

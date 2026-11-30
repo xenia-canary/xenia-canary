@@ -19,7 +19,7 @@ namespace xe {
 namespace kernel {
 namespace util {
 
-ObjectTable::ObjectTable() {}
+ObjectTable::ObjectTable() = default;
 
 ObjectTable::~ObjectTable() { Reset(); }
 

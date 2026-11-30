@@ -721,7 +721,7 @@ X64HelperEmitter::X64HelperEmitter(X64Backend* backend,
                                    XbyakAllocator* allocator)
     : X64Emitter(backend, allocator) {}
 
-X64HelperEmitter::~X64HelperEmitter() {}
+X64HelperEmitter::~X64HelperEmitter() = default;
 void* X64HelperEmitter::EmitCurrentForOffsets(const _code_offsets& code_offsets,
                                               size_t stack_size) {
   EmitFunctionInfo func_info = {};

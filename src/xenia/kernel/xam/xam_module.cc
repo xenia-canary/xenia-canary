@@ -60,7 +60,7 @@ void XamModule::RegisterExportTable(xe::cpu::ExportResolver* export_resolver) {
   export_resolver->RegisterTable("xam.xex", &get_xam_exports());
 }
 
-XamModule::~XamModule() {}
+XamModule::~XamModule() = default;
 
 void XamModule::LoadLoaderData() {
   FILE* file = xe::filesystem::OpenFile(kXamModuleLoaderDataFileName, "rb");

@@ -40,7 +40,7 @@ using xe::cpu::hir::Value;
 ConstantPropagationPass::ConstantPropagationPass()
     : ConditionalGroupSubpass() {}
 
-ConstantPropagationPass::~ConstantPropagationPass() {}
+ConstantPropagationPass::~ConstantPropagationPass() = default;
 
 bool ConstantPropagationPass::Run(HIRBuilder* builder, bool& result) {
   // Once ContextPromotion has run there will likely be a whole slew of

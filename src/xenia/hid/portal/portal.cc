@@ -12,8 +12,8 @@
 namespace xe {
 namespace hid {
 
-Portal::Portal() {}
-Portal::~Portal() {}
+Portal::Portal() = default;
+Portal::~Portal() = default;
 
 X_STATUS Portal::Read(std::span<uint8_t> data, uint32_t& bytes_read,
                       uint16_t& state) {

@@ -50,7 +50,7 @@ KernelModule::KernelModule(KernelState* kernel_state,
   OnLoad();
 }
 
-KernelModule::~KernelModule() {}
+KernelModule::~KernelModule() = default;
 
 uint32_t KernelModule::GenerateTrampoline(
     std::string name, cpu::GuestFunction::ExternHandler handler,

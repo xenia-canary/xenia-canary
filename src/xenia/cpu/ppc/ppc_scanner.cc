@@ -31,7 +31,7 @@ namespace ppc {
 
 PPCScanner::PPCScanner(PPCFrontend* frontend) : frontend_(frontend) {}
 
-PPCScanner::~PPCScanner() {}
+PPCScanner::~PPCScanner() = default;
 
 bool PPCScanner::IsRestGprLr(uint32_t address) {
   // XexModule::FindSaveRest declares the __restgprlr_* functions, but they're

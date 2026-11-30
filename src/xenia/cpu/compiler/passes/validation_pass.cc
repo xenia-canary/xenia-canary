@@ -31,7 +31,7 @@ using xe::cpu::hir::Value;
 
 ValidationPass::ValidationPass() : CompilerPass() {}
 
-ValidationPass::~ValidationPass() {}
+ValidationPass::~ValidationPass() = default;
 
 bool ValidationPass::Run(HIRBuilder* builder) {
 #if 0

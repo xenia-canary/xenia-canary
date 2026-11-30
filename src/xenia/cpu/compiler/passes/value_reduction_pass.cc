@@ -40,7 +40,7 @@ using xe::cpu::hir::Value;
 
 ValueReductionPass::ValueReductionPass() : CompilerPass() {}
 
-ValueReductionPass::~ValueReductionPass() {}
+ValueReductionPass::~ValueReductionPass() = default;
 
 void ValueReductionPass::ComputeLastUse(Value* value) {
   // TODO(benvanik): compute during construction?

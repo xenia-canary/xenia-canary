@@ -29,7 +29,7 @@ using xe::cpu::hir::Value;
 
 ConditionalGroupPass::ConditionalGroupPass() : CompilerPass() {}
 
-ConditionalGroupPass::~ConditionalGroupPass() {}
+ConditionalGroupPass::~ConditionalGroupPass() = default;
 
 bool ConditionalGroupPass::Initialize(Compiler* compiler) {
   if (!CompilerPass::Initialize(compiler)) {

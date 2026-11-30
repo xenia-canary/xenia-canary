@@ -28,7 +28,7 @@ ImGuiHostNotification::ImGuiHostNotification(ui::ImGuiDrawer* imgui_drawer,
   imgui_drawer->AddNotification(this);
 }
 
-ImGuiHostNotification::~ImGuiHostNotification() {}
+ImGuiHostNotification::~ImGuiHostNotification() = default;
 
 const ImVec2 ImGuiHostNotification::CalculateNotificationSize(ImVec2 text_size,
                                                               float scale) {

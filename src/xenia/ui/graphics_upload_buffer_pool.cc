@@ -73,7 +73,7 @@ void GraphicsUploadBufferPool::ClearCache() {
   writable_last_ = nullptr;
 }
 
-GraphicsUploadBufferPool::Page::~Page() {}
+GraphicsUploadBufferPool::Page::~Page() = default;
 
 void GraphicsUploadBufferPool::FlushWrites() {
   if (current_page_flushed_ >= current_page_used_) {

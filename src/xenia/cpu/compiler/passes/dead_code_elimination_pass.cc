@@ -25,7 +25,7 @@ using xe::cpu::hir::Value;
 
 DeadCodeEliminationPass::DeadCodeEliminationPass() : CompilerPass() {}
 
-DeadCodeEliminationPass::~DeadCodeEliminationPass() {}
+DeadCodeEliminationPass::~DeadCodeEliminationPass() = default;
 
 bool DeadCodeEliminationPass::Run(HIRBuilder* builder) {
   // ContextPromotion/DSE will likely leave around a lot of dead statements.

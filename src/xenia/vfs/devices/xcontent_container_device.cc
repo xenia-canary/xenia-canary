@@ -20,7 +20,7 @@ XContentContainerDevice::XContentContainerDevice(
       data_file_count_(data_file_count),
       files_total_size_(0) {}
 
-XContentContainerDevice::~XContentContainerDevice() {}
+XContentContainerDevice::~XContentContainerDevice() = default;
 
 bool XContentContainerDevice::Initialize() {
   if (LoadHostFiles(data_file_count_) != Result::kSuccess) {

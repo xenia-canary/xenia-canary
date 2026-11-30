@@ -27,7 +27,7 @@ PatchDB::PatchDB(const std::filesystem::path patches_root) {
   LoadPatches();
 }
 
-PatchDB::~PatchDB() {}
+PatchDB::~PatchDB() = default;
 
 void PatchDB::LoadPatches() {
   if (!cvars::apply_patches) {

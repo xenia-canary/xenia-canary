@@ -19,9 +19,9 @@ namespace xe {
 namespace gpu {
 namespace null {
 
-NullGraphicsSystem::NullGraphicsSystem() {}
+NullGraphicsSystem::NullGraphicsSystem() = default;
 
-NullGraphicsSystem::~NullGraphicsSystem() {}
+NullGraphicsSystem::~NullGraphicsSystem() = default;
 
 X_STATUS NullGraphicsSystem::Setup(cpu::Processor* processor,
                                    kernel::KernelState* kernel_state,

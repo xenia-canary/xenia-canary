@@ -38,7 +38,7 @@ ImGuiGuestNotification::ImGuiGuestNotification(ui::ImGuiDrawer* imgui_drawer,
   imgui_drawer->AddNotification(this);
 }
 
-ImGuiGuestNotification::~ImGuiGuestNotification() {}
+ImGuiGuestNotification::~ImGuiGuestNotification() = default;
 
 void ImGuiGuestNotification::UpdateNotificationState() {
   switch (current_stage_) {

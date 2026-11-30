@@ -21,7 +21,7 @@ namespace cpu {
 RawModule::RawModule(Processor* processor)
     : Module(processor), base_address_(0), low_address_(0), high_address_(0) {}
 
-RawModule::~RawModule() {}
+RawModule::~RawModule() = default;
 
 bool RawModule::LoadFile(uint32_t base_address,
                          const std::filesystem::path& path) {

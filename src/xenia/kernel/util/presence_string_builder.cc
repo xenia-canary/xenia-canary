@@ -33,7 +33,7 @@ const std::regex& FormatSpecifierReplaceFragmentRegex() {
 
 }  // namespace
 
-AttributeStringFormatter::~AttributeStringFormatter() {}
+AttributeStringFormatter::~AttributeStringFormatter() = default;
 
 AttributeStringFormatter::AttributeStringFormatter(
     std::string_view attribute_string, XLast* title_xlast,

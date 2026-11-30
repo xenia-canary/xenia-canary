@@ -41,7 +41,7 @@ using xe::cpu::hir::Value;
 
 DataFlowAnalysisPass::DataFlowAnalysisPass() : CompilerPass() {}
 
-DataFlowAnalysisPass::~DataFlowAnalysisPass() {}
+DataFlowAnalysisPass::~DataFlowAnalysisPass() = default;
 
 bool DataFlowAnalysisPass::Run(HIRBuilder* builder) {
   // Linearize blocks so that we can detect cycles and propagate dependencies.
