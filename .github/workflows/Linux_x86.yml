@@ -45,7 +45,7 @@ jobs:
         run: |-
           UBUNTU_BASE=$(lsb_release -cs)
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          sudo apt-add-repository "deb http://apt.llvm.org/${UBUNTU_BASE}/ llvm-toolchain-${UBUNTU_BASE}-${{ inputs.llvm_version }} main"
+          sudo apt-add-repository "deb https://apt.llvm.org/${UBUNTU_BASE}/ llvm-toolchain-${UBUNTU_BASE}-${{ inputs.llvm_version }} main"
           # The AppImage is built on an old LTS to keep its glibc floor low, but
           # that LTS ships a libstdc++ too old for std::format, so take GCC 14's.
           sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test

@@ -27,7 +27,7 @@ jobs:
         run: |-
           UBUNTU_BASE=$(lsb_release -cs)
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          sudo apt-add-repository "deb http://apt.llvm.org/${UBUNTU_BASE}/ llvm-toolchain-${UBUNTU_BASE}-${{ inputs.llvm_version }} main"
+          sudo apt-add-repository "deb https://apt.llvm.org/${UBUNTU_BASE}/ llvm-toolchain-${UBUNTU_BASE}-${{ inputs.llvm_version }} main"
           sudo apt-get -y update
           sudo apt-get -y install clang-format-${{ inputs.llvm_version }}
       - name: Lint
