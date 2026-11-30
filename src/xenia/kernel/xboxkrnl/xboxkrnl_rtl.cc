@@ -62,7 +62,8 @@ dword_result_t RtlCompareMemoryUlong_entry(lpvoid_t source, dword_t length,
 
   for (uint32_t aligned_length = length & 0xFFFFFFFCU; aligned_length;
        num_compared_bytes += 4) {
-    if (*(uint32_t*)(host_source + num_compared_bytes) != swapped_pattern) {
+    if (*reinterpret_cast<uint32_t*>(host_source + num_compared_bytes) !=
+        swapped_pattern) {
       break;
     }
     aligned_length = aligned_length - 4;

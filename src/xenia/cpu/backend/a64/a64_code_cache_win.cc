@@ -294,12 +294,12 @@ bool Win32A64CodeCache::Initialize() {
     delete_growable_table_ = nullptr;
     grow_table_ = nullptr;
   } else {
-    add_growable_table_ = (FnRtlAddGrowableFunctionTable)GetProcAddress(
-        ntdll_handle, "RtlAddGrowableFunctionTable");
-    delete_growable_table_ = (FnRtlDeleteGrowableFunctionTable)GetProcAddress(
-        ntdll_handle, "RtlDeleteGrowableFunctionTable");
-    grow_table_ = (FnRtlGrowFunctionTable)GetProcAddress(
-        ntdll_handle, "RtlGrowFunctionTable");
+    add_growable_table_ = reinterpret_cast<FnRtlAddGrowableFunctionTable>(
+        GetProcAddress(ntdll_handle, "RtlAddGrowableFunctionTable"));
+    delete_growable_table_ = reinterpret_cast<FnRtlDeleteGrowableFunctionTable>(
+        GetProcAddress(ntdll_handle, "RtlDeleteGrowableFunctionTable"));
+    grow_table_ = reinterpret_cast<FnRtlGrowFunctionTable>(
+        GetProcAddress(ntdll_handle, "RtlGrowFunctionTable"));
   }
   supports_growable_table_ =
       add_growable_table_ && delete_growable_table_ && grow_table_;

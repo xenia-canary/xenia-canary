@@ -1798,7 +1798,8 @@ pointer_result_t InterlockedPushEntrySList_entry(
     entry->next = old_hdr.next.next;
     new_hdr.next.next = entry.guest_address();
   } while (
-      !xe::atomic_cas(*(uint64_t*)(&old_hdr), *(uint64_t*)(&new_hdr),
+      !xe::atomic_cas(*reinterpret_cast<uint64_t*>(&old_hdr),
+                      *reinterpret_cast<uint64_t*>(&new_hdr),
                       reinterpret_cast<uint64_t*>(plist_ptr.host_address())));
 
   return old_head;
@@ -1826,7 +1827,8 @@ pointer_result_t InterlockedPopEntrySList_entry(
     new_hdr.next.next = next->next;
     new_hdr.sequence = old_hdr.sequence;
   } while (
-      !xe::atomic_cas(*(uint64_t*)(&old_hdr), *(uint64_t*)(&new_hdr),
+      !xe::atomic_cas(*reinterpret_cast<uint64_t*>(&old_hdr),
+                      *reinterpret_cast<uint64_t*>(&new_hdr),
                       reinterpret_cast<uint64_t*>(plist_ptr.host_address())));
 
   return popped;
@@ -1848,7 +1850,8 @@ pointer_result_t InterlockedFlushSList_entry(
     new_hdr.depth = 0;
     new_hdr.sequence = 0;
   } while (
-      !xe::atomic_cas(*(uint64_t*)(&old_hdr), *(uint64_t*)(&new_hdr),
+      !xe::atomic_cas(*reinterpret_cast<uint64_t*>(&old_hdr),
+                      *reinterpret_cast<uint64_t*>(&new_hdr),
                       reinterpret_cast<uint64_t*>(plist_ptr.host_address())));
 
   return first;

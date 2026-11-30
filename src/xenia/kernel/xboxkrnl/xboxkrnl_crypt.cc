@@ -1112,9 +1112,9 @@ DECLARE_XBOXKRNL_EXPORT1(XeCryptDes3Key, kNone, kImplemented);
 
 void XeCryptDes3Ecb_entry(pointer_t<XECRYPT_DES3_STATE> state_ptr,
                           lpqword_t inp, lpqword_t out, dword_t encrypt) {
-  DES3 des3((ui64*)state_ptr->des_state[0].keytab,
-            (ui64*)state_ptr->des_state[1].keytab,
-            (ui64*)state_ptr->des_state[2].keytab);
+  DES3 des3(reinterpret_cast<ui64*>(state_ptr->des_state[0].keytab),
+            reinterpret_cast<ui64*>(state_ptr->des_state[1].keytab),
+            reinterpret_cast<ui64*>(state_ptr->des_state[2].keytab));
 
   if (encrypt) {
     *out = des3.encrypt(*inp);
@@ -1127,9 +1127,9 @@ DECLARE_XBOXKRNL_EXPORT1(XeCryptDes3Ecb, kNone, kImplemented);
 void XeCryptDes3Cbc_entry(pointer_t<XECRYPT_DES3_STATE> state_ptr,
                           lpqword_t inp, dword_t inp_size, lpqword_t out,
                           lpqword_t feed, dword_t encrypt) {
-  DES3 des3((ui64*)state_ptr->des_state[0].keytab,
-            (ui64*)state_ptr->des_state[1].keytab,
-            (ui64*)state_ptr->des_state[2].keytab);
+  DES3 des3(reinterpret_cast<ui64*>(state_ptr->des_state[0].keytab),
+            reinterpret_cast<ui64*>(state_ptr->des_state[1].keytab),
+            reinterpret_cast<ui64*>(state_ptr->des_state[2].keytab));
 
   // DES can only do 8-byte chunks at a time!
   assert_true(inp_size % 8 == 0);

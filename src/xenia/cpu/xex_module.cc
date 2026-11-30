@@ -449,7 +449,8 @@ int XexModule::ApplyPatch(XexModule* module) {
   sha1::SHA1 s;
   // Now loop through each block and apply the delta patches inside
   while (cur_block->block_size) {
-    const auto* next_block = (const xex2_compressed_block_info*)p;
+    const auto* next_block =
+        reinterpret_cast<const xex2_compressed_block_info*>(p);
 
     // Compare block hash, if no match we probably used wrong decrypt key
     s.reset();
@@ -763,7 +764,8 @@ int XexModule::ReadImageCompressed(const void* xex_addr, size_t xex_length) {
   uint8_t block_calced_digest[0x14];
   while (cur_block->block_size) {
     const uint8_t* pnext = p + cur_block->block_size;
-    const auto* next_block = (const xex2_compressed_block_info*)p;
+    const auto* next_block =
+        reinterpret_cast<const xex2_compressed_block_info*>(p);
 
     // Compare block hash, if no match we probably used wrong decrypt key
     s.reset();
@@ -1386,8 +1388,8 @@ bool XexModule::SetupLibraryImports(const std::string_view name,
         GuestFunction::ExternHandler handler = nullptr;
         if (kernel_export) {
           if (kernel_export->function_data.trampoline) {
-            handler = (GuestFunction::ExternHandler)
-                          kernel_export->function_data.trampoline;
+            handler = reinterpret_cast<GuestFunction::ExternHandler>(
+                kernel_export->function_data.trampoline);
           } else {
             //__debugbreak();
             // handler =
@@ -1559,9 +1561,10 @@ std::vector<uint32_t> XexModule::PreanalyzeCode() {
     // all functions seem to start on 8 byte boundaries, except for obvious ones
     // like the save/rest funcs
     uint32_t* range_start =
-        (uint32_t*)memory()->TranslateVirtual(low_8_aligned);
-    uint32_t* range_end = (uint32_t*)memory()->TranslateVirtual(
-        high_8_aligned);  // align down to multiple of 8
+        reinterpret_cast<uint32_t*>(memory()->TranslateVirtual(low_8_aligned));
+    uint32_t* range_end =
+        reinterpret_cast<uint32_t*>(memory()->TranslateVirtual(
+            high_8_aligned));  // align down to multiple of 8
 
     constexpr uint8_t mfspr_r12_lr[4] = {0x7D, 0x88, 0x02, 0xA6};
 
@@ -1634,8 +1637,8 @@ std::vector<uint32_t> XexModule::PreanalyzeCode() {
     auto pdata = this->GetPESection(".pdata");
 
     if (pdata) {
-      uint32_t* pdata_base =
-          (uint32_t*)this->memory()->TranslateVirtual(pdata->address);
+      uint32_t* pdata_base = reinterpret_cast<uint32_t*>(
+          this->memory()->TranslateVirtual(pdata->address));
 
       uint32_t n_pdata_entries = pdata->raw_size / 8;
 

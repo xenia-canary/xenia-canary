@@ -34,7 +34,7 @@ std::unique_ptr<RenderDocAPI> RenderDocAPI::CreateIfConnected() {
   if (!renderdoc_api->library_) {
     return nullptr;
   }
-  get_api = pRENDERDOC_GetAPI(
+  get_api = reinterpret_cast<pRENDERDOC_GetAPI>(
       GetProcAddress(renderdoc_api->library_, "RENDERDOC_GetAPI"));
 #else
 #if XE_PLATFORM_ANDROID

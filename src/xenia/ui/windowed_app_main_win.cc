@@ -165,7 +165,7 @@ static char* Ntstatus_msg(NTSTATUS status) {
   FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_HMODULE |
                      FORMAT_MESSAGE_IGNORE_INSERTS,
                  GetModuleHandleA("ntdll.dll"), status, XENIA_ERROR_LANGUAGE,
-                 (LPSTR)&statusmsg, 0, NULL);
+                 reinterpret_cast<LPSTR>(&statusmsg), 0, nullptr);
   return statusmsg;
 }
 static bool exception_pointers_handler(HostExceptionReport* report) {
@@ -227,7 +227,7 @@ static bool exception_win32_error_handle(HostExceptionReport* report) {
   FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
                      FORMAT_MESSAGE_IGNORE_INSERTS,
                  nullptr, report->last_win32_error, XENIA_ERROR_LANGUAGE,
-                 (LPSTR)&statusmsg, 0, nullptr);
+                 reinterpret_cast<LPSTR>(&statusmsg), 0, nullptr);
   sprintf_s(win32_error_buf, "Last Win32 Error: 0x%X (%s)\n",
             report->last_win32_error,
             HostExceptionReport::ChompNewlines(statusmsg));

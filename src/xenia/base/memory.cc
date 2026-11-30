@@ -176,8 +176,8 @@ static void vastcpy_impl_repmovs(CacheLine* XE_RESTRICT physaddr,
                                  CacheLine* XE_RESTRICT rdmapping,
                                  uint32_t written_length) {
 #if XE_ARCH_AMD64 == 1 && XE_COMPILER_MSVC == 1
-  __movsq((unsigned long long*)physaddr, (unsigned long long*)rdmapping,
-          written_length / 8);
+  __movsq(reinterpret_cast<unsigned long long*>(physaddr),
+          reinterpret_cast<unsigned long long*>(rdmapping), written_length / 8);
 #else
   memcpy((unsigned char*)physaddr, (const unsigned char*)rdmapping,
          written_length);
@@ -214,7 +214,8 @@ static void first_vastcpy(CacheLine* XE_RESTRICT physaddr,
 XE_NOINLINE
 void vastcpy(uint8_t* XE_RESTRICT physaddr, uint8_t* XE_RESTRICT rdmapping,
              uint32_t written_length) {
-  return vastcpy_dispatch((CacheLine*)physaddr, (CacheLine*)rdmapping,
+  return vastcpy_dispatch(reinterpret_cast<CacheLine*>(physaddr),
+                          reinterpret_cast<CacheLine*>(rdmapping),
                           written_length);
 }
 #else   // !XE_ARCH_AMD64

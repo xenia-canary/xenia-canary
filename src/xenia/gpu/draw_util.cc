@@ -821,7 +821,7 @@ static inline void GetScissorTmpl(const RegisterFile& XE_RESTRICT regs,
   __m128i final_br = _mm_max_epi32(tmp1, tl_in_high);
   final_br = _mm_sub_epi32(final_br, tl_in_high);
   __m128i scissor_res = _mm_blend_epi16(tmp1, final_br, 0b11110000);
-  _mm_storeu_si128((__m128i*)&scissor_out, scissor_res);
+  _mm_storeu_si128(reinterpret_cast<__m128i*>(&scissor_out), scissor_res);
 #else
   auto pa_sc_window_scissor_tl = regs.Get<reg::PA_SC_WINDOW_SCISSOR_TL>();
   auto pa_sc_window_scissor_br = regs.Get<reg::PA_SC_WINDOW_SCISSOR_BR>();

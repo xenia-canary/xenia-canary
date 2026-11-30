@@ -166,7 +166,8 @@ X_STATUS XSocket::SetOption(uint32_t level, uint32_t optname, void* optval_ptr,
 
 X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
 #ifdef XE_PLATFORM_WIN32
-  int ret = ioctlsocket(native_handle_, cmd, (u_long*)arg_ptr);
+  int ret =
+      ioctlsocket(native_handle_, cmd, reinterpret_cast<u_long*>(arg_ptr));
   if (ret < 0) {
     // TODO: Get last error
     return X_STATUS_UNSUCCESSFUL;
@@ -192,7 +193,8 @@ X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
 }
 
 X_STATUS XSocket::Connect(N_XSOCKADDR* name, int name_len) {
-  int ret = connect(native_handle_, (sockaddr*)name, name_len);
+  int ret =
+      connect(native_handle_, reinterpret_cast<sockaddr*>(name), name_len);
   if (ret < 0) {
     return X_STATUS_UNSUCCESSFUL;
   }
@@ -213,7 +215,7 @@ X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
            original_port, new_port);
   }
 
-  int ret = bind(native_handle_, (sockaddr*)name, name_len);
+  int ret = bind(native_handle_, reinterpret_cast<sockaddr*>(name), name_len);
 
   if (ret < 0) {
     return X_STATUS_UNSUCCESSFUL;
@@ -291,7 +293,7 @@ int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags,
   sockaddr_in nfrom;
   socklen_t nfromlen = sizeof(sockaddr_in);
   int ret = recvfrom(native_handle_, reinterpret_cast<char*>(buf), buf_len,
-                     flags, (sockaddr*)&nfrom, &nfromlen);
+                     flags, reinterpret_cast<sockaddr*>(&nfrom), &nfromlen);
   if (from) {
     from->sin_family = nfrom.sin_family;
     from->sin_addr = ntohl(nfrom.sin_addr.s_addr);  // BE <- BE
@@ -332,7 +334,7 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags,
   }
 
   return sendto(native_handle_, reinterpret_cast<char*>(buf), buf_len, flags,
-                to ? (sockaddr*)&nto : nullptr, to_len);
+                to ? reinterpret_cast<sockaddr*>(&nto) : nullptr, to_len);
 }
 
 bool XSocket::QueuePacket(uint32_t src_ip, uint16_t src_port,
@@ -345,7 +347,7 @@ bool XSocket::QueuePacket(uint32_t src_ip, uint16_t src_port,
   std::memcpy(pkt->data, buf, len);
 
   std::lock_guard<std::mutex> lock(incoming_packet_mutex_);
-  incoming_packets_.push((uint8_t*)pkt);
+  incoming_packets_.push(reinterpret_cast<uint8_t*>(pkt));
 
   // TODO: Limit on number of incoming packets?
   return true;

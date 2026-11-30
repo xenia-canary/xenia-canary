@@ -680,12 +680,12 @@ void D3D12CommandProcessor::SetViewport(const D3D12_VIEWPORT& viewport) {
 #if XE_ARCH_AMD64 == 1
   __m128 zero_register = _mm_setzero_ps();
   __m128 ff_viewport_low4 = _mm_loadu_ps(&ff_viewport_.TopLeftX);
-  __m128 ff_viewport_high2 =
-      _mm_loadl_pi(zero_register, (const __m64*)&ff_viewport_.MinDepth);
+  __m128 ff_viewport_high2 = _mm_loadl_pi(
+      zero_register, reinterpret_cast<const __m64*>(&ff_viewport_.MinDepth));
 
   __m128 viewport_low4 = _mm_loadu_ps(&viewport.TopLeftX);
-  __m128 viewport_high2 =
-      _mm_loadl_pi(zero_register, (const __m64*)&viewport.MinDepth);
+  __m128 viewport_high2 = _mm_loadl_pi(
+      zero_register, reinterpret_cast<const __m64*>(&viewport.MinDepth));
 
   __m128 first_four_cmp = _mm_cmpeq_ps(ff_viewport_low4, viewport_low4);
   __m128 last_two_cmp = _mm_cmpeq_ps(ff_viewport_high2, viewport_high2);
@@ -715,8 +715,10 @@ void D3D12CommandProcessor::SetScissorRect(const D3D12_RECT& scissor_rect) {
 #if XE_ARCH_AMD64 == 1
   // vtune suggested that this and SetViewport be vectorized, high retiring
   // figure
-  __m128i scissor_m128 = _mm_loadu_si128((const __m128i*)&scissor_rect);
-  __m128i ff_scissor_m128 = _mm_loadu_si128((const __m128i*)&ff_scissor_);
+  __m128i scissor_m128 =
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(&scissor_rect));
+  __m128i ff_scissor_m128 =
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(&ff_scissor_));
   __m128i comparison_result = _mm_cmpeq_epi32(scissor_m128, ff_scissor_m128);
   if (ff_scissor_update_needed_ ||
       _mm_movemask_epi8(comparison_result) != 0xFFFF)
@@ -2915,7 +2917,7 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
   draw_util::Scissor scissor;
   draw_util::GetScissor(regs, scissor, true, window_offset_tiles != 0);
 #if XE_ARCH_AMD64 == 1
-  __m128i* scisp = (__m128i*)&scissor;
+  __m128i* scisp = reinterpret_cast<__m128i*>(&scissor);
   *scisp = _mm_mullo_epi32(
       *scisp, _mm_setr_epi32(draw_resolution_scale_x, draw_resolution_scale_y,
                              draw_resolution_scale_x, draw_resolution_scale_y));
@@ -4676,15 +4678,18 @@ XE_NOINLINE void D3D12CommandProcessor::UpdateSystemConstantValues_Impl(
 
 #if XE_ARCH_AMD64 == 1
 
-        __m128i edram_rt_clamp_loaded = _mm_loadu_si128(
-            (const __m128i*)&system_constants_.edram_rt_clamp[i]);
-        __m128i rt_clamp_loaded = _mm_loadu_si128((const __m128i*)&rt_clamp[i]);
+        __m128i edram_rt_clamp_loaded =
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(
+                &system_constants_.edram_rt_clamp[i]));
+        __m128i rt_clamp_loaded =
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(&rt_clamp[i]));
 
         rt_clamp_dirty = _mm_and_si128(
             rt_clamp_dirty,
             _mm_cmpeq_epi8(edram_rt_clamp_loaded, rt_clamp_loaded));
-        _mm_storeu_si128((__m128i*)&system_constants_.edram_rt_clamp[i],
-                         rt_clamp_loaded);
+        _mm_storeu_si128(
+            reinterpret_cast<__m128i*>(&system_constants_.edram_rt_clamp[i]),
+            rt_clamp_loaded);
 #else
         dirty |= std::memcmp(system_constants_.edram_rt_clamp[i], rt_clamp[i],
                              4 * sizeof(float)) != 0;

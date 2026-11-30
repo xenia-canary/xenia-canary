@@ -111,8 +111,8 @@ uint32_t KernelModule::GetProcAddressByOrdinal(uint16_t ordinal) {
 
       cpu::GuestFunction::ExternHandler handler = nullptr;
       if (export_entry->function_data.trampoline) {
-        handler = (cpu::GuestFunction::ExternHandler)
-                      export_entry->function_data.trampoline;
+        handler = reinterpret_cast<cpu::GuestFunction::ExternHandler>(
+            export_entry->function_data.trampoline);
       }
 
       uint32_t guest_addr =

@@ -1121,8 +1121,8 @@ LRESULT Win32Window::WndProc(HWND hWnd, UINT message, WPARAM wParam,
           ++path_size;             // Ensure space for the null terminator
           path.resize(path_size);  // Reserve space
           // Only getting first file dropped (other files ignored)
-          path_size =
-              DragQueryFileW(drop_handle, 0, (LPWSTR)&path[0], path_size);
+          path_size = DragQueryFileW(
+              drop_handle, 0, reinterpret_cast<LPWSTR>(&path[0]), path_size);
           if (path_size > 0) {
             path.resize(path_size);  // Will drop the null terminator
             FileDropEvent e(this, xe::to_path(path));

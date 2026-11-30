@@ -143,23 +143,25 @@ bool Win32FilePicker::Show(Window* parent_window) {
   }
 
   hr = file_dialog->SetDefaultExtension(
-      (LPCWSTR)xe::to_utf16(default_extension()).c_str());
+      reinterpret_cast<LPCWSTR>(xe::to_utf16(default_extension()).c_str()));
   if (!SUCCEEDED(hr)) {
     return false;
   }
 
-  hr = file_dialog->SetTitle((LPCWSTR)xe::to_utf16(title()).c_str());
+  hr = file_dialog->SetTitle(
+      reinterpret_cast<LPCWSTR>(xe::to_utf16(title()).c_str()));
   if (!SUCCEEDED(hr)) {
     return false;
   }
 
   hr = file_dialog->SetDefaultExtension(
-      (LPCWSTR)xe::to_utf16(default_extension()).c_str());
+      reinterpret_cast<LPCWSTR>(xe::to_utf16(default_extension()).c_str()));
   if (!SUCCEEDED(hr)) {
     return false;
   }
 
-  hr = file_dialog->SetFileName((LPCWSTR)xe::to_utf16(file_name()).c_str());
+  hr = file_dialog->SetFileName(
+      reinterpret_cast<LPCWSTR>(xe::to_utf16(file_name()).c_str()));
   if (!SUCCEEDED(hr)) {
     return false;
   }

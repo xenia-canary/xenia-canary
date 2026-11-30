@@ -134,8 +134,8 @@ void raise_thread_name_exception(HANDLE thread, const std::string& name) {
 static void set_name(HANDLE thread, const std::string_view name) {
   auto kernel = GetModuleHandleW(L"kernel32.dll");
   if (kernel) {
-    auto func =
-        (SetThreadDescriptionFn)GetProcAddress(kernel, "SetThreadDescription");
+    auto func = reinterpret_cast<SetThreadDescriptionFn>(
+        GetProcAddress(kernel, "SetThreadDescription"));
     if (func) {
       auto u16name = xe::to_utf16(name);
       func(thread, reinterpret_cast<PCWSTR>(u16name.c_str()));
