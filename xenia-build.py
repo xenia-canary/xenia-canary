@@ -2663,7 +2663,16 @@ class DevenvCommand(Command):
                 print_error(f"Failed to generate VS solution. Check cmake output above.")
                 return 1
             print(f"Opening {sln_path} in Visual Studio...")
-            shell_call([devenv_bin, sln_path])
+            try:
+                # Detached, so xb does not wait for the IDE to exit.
+                subprocess.Popen(
+                    [devenv_bin, sln_path],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.DETACHED_PROCESS)
+            except OSError as e:
+                print_error(f"Failed to launch '{devenv_bin}': {e}")
+                return 1
             print("")
 
             return 0
