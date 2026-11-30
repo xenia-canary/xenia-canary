@@ -9,6 +9,7 @@
 
 #include "xenia/vfs/devices/disc_zarchive_device.h"
 
+#include "xenia/base/filesystem.h"
 #include "xenia/base/literals.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
@@ -32,6 +33,11 @@ bool DiscZarchiveDevice::Initialize() {
   if (!reader_) {
     XELOGE("Disc ZArchive could not be opened");
     return false;
+  }
+
+  // The archive has no file times, so every entry takes the archive file's.
+  if (auto info = xe::filesystem::GetInfo(host_path_)) {
+    timestamp_ = info->write_timestamp;
   }
 
   constexpr std::string_view root_path = "/";
@@ -107,10 +113,9 @@ bool DiscZarchiveDevice::ReadAllEntries(const std::string& path,
       entry->handle_ = static_cast<uint32_t>(fileHandle);
       entry->data_offset_ = 0;
 
-      // Set to January 1, 1970 (UTC) in 100-nanosecond intervals
-      entry->create_timestamp_ = 10000 * 11644473600000LL;
-      entry->access_timestamp_ = 10000 * 11644473600000LL;
-      entry->write_timestamp_ = 10000 * 11644473600000LL;
+      entry->create_timestamp_ = timestamp_;
+      entry->access_timestamp_ = timestamp_;
+      entry->write_timestamp_ = timestamp_;
       entry->parent_ = node;
 
       if (dirEntry.isDirectory) {
