@@ -54,7 +54,7 @@ RingBuffer::ReadRange RingBuffer::BeginRead(size_t _count) {
     }
   }
   else {
-    return {0};
+    return {nullptr};
   }
 }
 

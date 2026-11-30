@@ -82,7 +82,7 @@ PatchFileEntry PatchDB::ReadPatchFile(
     return patch_file;
   }
 
-  patch_file.title_id = strtoul(title_id->get().c_str(), NULL, 16);
+  patch_file.title_id = strtoul(title_id->get().c_str(), nullptr, 16);
   patch_file.title_name = title_name->get();
   ReadHashes(patch_file, hashes_node);
 

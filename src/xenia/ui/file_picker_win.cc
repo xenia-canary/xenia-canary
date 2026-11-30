@@ -46,7 +46,7 @@ class CDialogEventHandler : public IFileDialogEvents,
         {&__uuidof(IFileDialogControlEvents),
          static_cast<decltype(qit[1].dwOffset)>(
              OFFSETOFCLASS(IFileDialogControlEvents, CDialogEventHandler))},
-        {0},
+        {nullptr},
     };
     return QISearch(this, qit, riid, ppv);
   }
@@ -98,7 +98,7 @@ class CDialogEventHandler : public IFileDialogEvents,
 };
 
 HRESULT CDialogEventHandler_CreateInstance(REFIID riid, void** ppv) {
-  *ppv = NULL;
+  *ppv = nullptr;
   auto dialog_event_handler = new (std::nothrow) CDialogEventHandler();
   HRESULT hr = dialog_event_handler ? S_OK : E_OUTOFMEMORY;
   if (SUCCEEDED(hr)) {
@@ -121,7 +121,7 @@ bool Win32FilePicker::Show(Window* parent_window) {
   HRESULT hr;
 
   if (mode() == Mode::kOpen) {
-    hr = CoCreateInstance(CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+    hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                           IID_PPV_ARGS(&file_dialog));
     if (!SUCCEEDED(hr)) {
       return false;
@@ -129,7 +129,7 @@ bool Win32FilePicker::Show(Window* parent_window) {
 
     hr = file_dialog.As(&open_dialog);
   } else {
-    hr = CoCreateInstance(CLSID_FileSaveDialog, NULL, CLSCTX_INPROC_SERVER,
+    hr = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
                           IID_PPV_ARGS(&file_dialog));
     if (!SUCCEEDED(hr)) {
       return false;

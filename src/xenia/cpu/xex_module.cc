@@ -167,7 +167,7 @@ uint32_t XexModule::GetProcAddress(uint16_t ordinal) const {
   // Second: Check the PE exports.
   assert_not_zero(base_address_);
 
-  xex2_opt_data_directory* pe_export_directory = 0;
+  xex2_opt_data_directory* pe_export_directory = nullptr;
   if (GetOptHeader(XEX_HEADER_EXPORTS_BY_NAME, &pe_export_directory)) {
     auto e = memory()->TranslateVirtual<const X_IMAGE_EXPORT_DIRECTORY*>(
         base_address_ + pe_export_directory->offset);
@@ -187,7 +187,7 @@ uint32_t XexModule::GetProcAddress(uint16_t ordinal) const {
 uint32_t XexModule::GetProcAddress(const std::string_view name) const {
   assert_not_zero(base_address_);
 
-  xex2_opt_data_directory* pe_export_directory = 0;
+  xex2_opt_data_directory* pe_export_directory = nullptr;
   if (!GetOptHeader(XEX_HEADER_EXPORTS_BY_NAME, &pe_export_directory)) {
     // No exports by name.
     return 0;
@@ -722,9 +722,9 @@ int XexModule::ReadImageCompressed(const void* xex_addr, size_t xex_length) {
   //    Nb block uint8_ts
   // - decompress block contents
 
-  uint8_t* compress_buffer = NULL;
-  const uint8_t* p = NULL;
-  uint8_t* d = NULL;
+  uint8_t* compress_buffer = nullptr;
+  const uint8_t* p = nullptr;
+  uint8_t* d = nullptr;
   sha1::SHA1 s;
 
   // Decrypt (if needed).

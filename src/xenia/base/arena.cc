@@ -127,7 +127,7 @@ void Arena::CloneContents(void* buffer, size_t buffer_length) {
 }
 
 Arena::Chunk::Chunk(size_t chunk_size)
-    : next(nullptr), capacity(chunk_size), buffer(0), offset(0) {
+    : next(nullptr), capacity(chunk_size), buffer(nullptr), offset(0) {
   buffer = reinterpret_cast<uint8_t*>(malloc(capacity));
   assert_true((reinterpret_cast<size_t>(buffer) & size_t(15)) == 0,
               "16 byte alignment required");

@@ -73,7 +73,7 @@ Entry::Status EntryTable::GetOrCreate(uint32_t address, Entry** out_entry) {
     entry->address = address;
     entry->end_address = 0;
     entry->status = Entry::STATUS_COMPILING;
-    entry->function = 0;
+    entry->function = nullptr;
     map_.InsertAt(address, entry, idx);
     // map_[address] = entry;
     status = Entry::STATUS_NEW;

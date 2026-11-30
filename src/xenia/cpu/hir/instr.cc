@@ -61,18 +61,18 @@ void Instr::Replace(const OpcodeInfo* new_opcode, uint16_t new_flags) {
 
   if (src1_use) {
     src1.value->RemoveUse(src1_use);
-    src1.value = NULL;
-    // src1_use = NULL;
+    src1.value = nullptr;
+    // src1_use = nullptr;
   }
   if (src2_use) {
     src2.value->RemoveUse(src2_use);
-    src2.value = NULL;
-    // src2_use = NULL;
+    src2.value = nullptr;
+    // src2_use = nullptr;
   }
   if (src3_use) {
     src3.value->RemoveUse(src3_use);
-    src3.value = NULL;
-    // src3_use = NULL;
+    src3.value = nullptr;
+    // src3_use = nullptr;
   }
 
   if (src1_use) {

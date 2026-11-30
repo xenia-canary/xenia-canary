@@ -126,10 +126,10 @@ KernelState* KernelState::shared() { return shared_kernel_state_; }
 
 xex2_opt_execution_info* KernelState::GetExecutionInfo() const {
   if (!executable_module_) {
-    return 0;
+    return nullptr;
   }
 
-  xex2_opt_execution_info* exec_info = 0;
+  xex2_opt_execution_info* exec_info = nullptr;
   executable_module_->GetOptHeader(XEX_HEADER_EXECUTION_INFO, &exec_info);
   return exec_info;
 }

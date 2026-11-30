@@ -32,12 +32,12 @@ mspack_memory_file* mspack_memory_open(mspack_system* sys, void* buffer,
                                        const size_t buffer_size) {
   assert_true(buffer_size < INT_MAX);
   if (buffer_size >= INT_MAX) {
-    return NULL;
+    return nullptr;
   }
   auto memfile =
       (mspack_memory_file*)std::calloc(1, sizeof(mspack_memory_file));
   if (!memfile) {
-    return NULL;
+    return nullptr;
   }
   memfile->buffer = buffer;
   memfile->buffer_size = (off_t)buffer_size;
@@ -81,7 +81,7 @@ void mspack_memory_copy(void* src, void* dest, size_t chars) {
 mspack_system* mspack_memory_sys_create() {
   auto sys = (mspack_system*)std::calloc(1, sizeof(mspack_system));
   if (!sys) {
-    return NULL;
+    return nullptr;
   }
   sys->read = mspack_memory_read;
   sys->write = mspack_memory_write;
@@ -124,22 +124,22 @@ int lzx_decompress(const void* lzx_data, size_t lzx_len, void* dest,
     result_code = lzxd_decompress(lzxd, (off_t)dest_len);
 
     lzxd_free(lzxd);
-    lzxd = NULL;
+    lzxd = nullptr;
   }
 
   if (lzxsrc) {
     mspack_memory_close(lzxsrc);
-    lzxsrc = NULL;
+    lzxsrc = nullptr;
   }
 
   if (lzxdst) {
     mspack_memory_close(lzxdst);
-    lzxdst = NULL;
+    lzxdst = nullptr;
   }
 
   if (sys) {
     mspack_memory_sys_destroy(sys);
-    sys = NULL;
+    sys = nullptr;
   }
 
   return result_code;

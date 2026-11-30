@@ -965,7 +965,7 @@ int XmaContextNew::PrepareDecoder(int sample_rate, bool is_two_channel) {
     av_channel_layout_default(&av_context_->ch_layout, channels);
     av_context_->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
 
-    if (avcodec_open2(av_context_, av_codec_, NULL) < 0) {
+    if (avcodec_open2(av_context_, av_codec_, nullptr) < 0) {
       XELOGE("XmaContext: Failed to reopen FFmpeg context");
       return -1;
     }

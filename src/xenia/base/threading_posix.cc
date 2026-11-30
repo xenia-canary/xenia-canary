@@ -2064,7 +2064,7 @@ static void signal_handler(int signal, siginfo_t* info, void* context) {
   switch (GetSystemSignalType(signal)) {
     case SignalType::kThreadSuspend: {
       if (!current_thread_) {
-        // current_thread_ is NULL - this can happen if the signal arrives
+        // current_thread_ is nullptr - this can happen if the signal arrives
         // before the thread has initialized or after it has exited
         return;
       }

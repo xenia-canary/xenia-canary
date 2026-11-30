@@ -68,7 +68,7 @@ std::string utf8_to_win1252(const std::string_view source) {
   int srclen = static_cast<int>(input_str.size());
 
   int wlen =
-      MultiByteToWideChar(CP_UTF8, 0, input_str.c_str(), srclen, NULL, 0);
+      MultiByteToWideChar(CP_UTF8, 0, input_str.c_str(), srclen, nullptr, 0);
   if (!wlen) {
     return "";
   }
@@ -79,13 +79,14 @@ std::string utf8_to_win1252(const std::string_view source) {
     return "";
   }
 
-  int len = WideCharToMultiByte(1252, 0, wbuf.data(), wlen, NULL, 0, "_", NULL);
+  int len =
+      WideCharToMultiByte(1252, 0, wbuf.data(), wlen, nullptr, 0, "_", nullptr);
   if (!len) {
     return "";
   }
   std::vector<CHAR> buf(len);
   result = WideCharToMultiByte(1252, 0, wbuf.data(), wlen, buf.data(), len, "_",
-                               NULL);
+                               nullptr);
   if (!result) {
     return "";
   }
@@ -104,7 +105,8 @@ std::string win1252_to_utf8(const std::string_view source) {
   std::string input_str(source);
   int srclen = static_cast<int>(input_str.size());
 
-  int wlen = MultiByteToWideChar(1252, 0, input_str.c_str(), srclen, NULL, 0);
+  int wlen =
+      MultiByteToWideChar(1252, 0, input_str.c_str(), srclen, nullptr, 0);
   if (!wlen) {
     return "";
   }
@@ -115,14 +117,14 @@ std::string win1252_to_utf8(const std::string_view source) {
     return "";
   }
 
-  int len =
-      WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), wlen, NULL, 0, "_", NULL);
+  int len = WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), wlen, nullptr, 0, "_",
+                                nullptr);
   if (!len) {
     return "";
   }
   std::vector<CHAR> buf(len);
   result = WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), wlen, buf.data(), len,
-                               "_", NULL);
+                               "_", nullptr);
   if (!result) {
     return "";
   }

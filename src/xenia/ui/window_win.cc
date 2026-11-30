@@ -1434,7 +1434,8 @@ void Win32MenuItem::OnChildAdded(MenuItem* generic_child_item) {
           reinterpret_cast<LPCWSTR>(xe::to_utf16(child_item->text()).c_str()));
       break;
     case MenuItem::Type::kSeparator:
-      AppendMenuW(handle_, MF_SEPARATOR, UINT_PTR(child_item->handle_), 0);
+      AppendMenuW(handle_, MF_SEPARATOR, UINT_PTR(child_item->handle_),
+                  nullptr);
       break;
     case MenuItem::Type::kString:
       auto full_name = child_item->text();

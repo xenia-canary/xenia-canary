@@ -64,7 +64,7 @@ int32_t InitializeAndOpenAvCodec(std::span<uint8_t> song_data,
     return ret;
   }
 
-  ret = avcodec_open2(av_context, decoder, NULL);
+  ret = avcodec_open2(av_context, decoder, nullptr);
   return ret;
 }
 

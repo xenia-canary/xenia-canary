@@ -80,7 +80,7 @@ void HostNotificationWindow::OnDraw(ImGuiIO& io) {
 
   ImGui::SetNextWindowPos(notification_position);
 
-  ImGui::Begin("Notification Window", NULL, NOTIFY_TOAST_FLAGS);
+  ImGui::Begin("Notification Window", nullptr, NOTIFY_TOAST_FLAGS);
   {
     ImGui::PushFont(nullptr, font_size);
 

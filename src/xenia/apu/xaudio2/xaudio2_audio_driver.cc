@@ -234,7 +234,7 @@ void XAudio2AudioDriver::SubmitFrame(float* frame) {
   buffer.LoopBegin = api::XE_XAUDIO2_NO_LOOP_REGION;
   buffer.LoopLength = 0;
   buffer.LoopCount = 0;
-  buffer.pContext = 0;
+  buffer.pContext = nullptr;
   if (api_minor_version_ >= 8) {
     hr = objects_.api_2_8.pcm_voice->SubmitSourceBuffer(&buffer);
   } else {

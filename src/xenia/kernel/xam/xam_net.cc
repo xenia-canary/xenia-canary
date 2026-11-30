@@ -1090,7 +1090,7 @@ dword_result_t NetDll_recvfrom_entry(dword_t caller, dword_t socket_handle,
   }
   uint32_t native_fromlen = fromlen_ptr ? fromlen_ptr.value() : 0;
   int ret = socket->RecvFrom(buf_ptr, buf_len, flags, &native_from,
-                             fromlen_ptr ? &native_fromlen : 0);
+                             fromlen_ptr ? &native_fromlen : nullptr);
 
   if (from_ptr) {
     from_ptr->sin_family = native_from.sin_family;

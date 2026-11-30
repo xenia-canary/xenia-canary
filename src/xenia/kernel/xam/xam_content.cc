@@ -811,7 +811,7 @@ dword_result_t XamSwapDisc_entry(
   auto filesystem = kernel_state()->file_system();
   auto mount_path = "\\Device\\LauncherData";
 
-  if (filesystem->ResolvePath(mount_path) != NULL) {
+  if (filesystem->ResolvePath(mount_path) != nullptr) {
     filesystem->UnregisterDevice(mount_path);
   }
 
@@ -850,7 +850,7 @@ void XamLoaderGetMediaInfoEx_entry(lpdword_t media_type, lpdword_t title_id,
 DECLARE_XAM_EXPORT1(XamLoaderGetMediaInfoEx, kNone, kStub);
 
 void XamLoaderGetMediaInfo_entry(lpdword_t media_type, lpdword_t title_id) {
-  XamLoaderGetMediaInfoEx_entry(media_type, title_id, 0);
+  XamLoaderGetMediaInfoEx_entry(media_type, title_id, nullptr);
 }
 DECLARE_XAM_EXPORT1(XamLoaderGetMediaInfo, kNone, kStub);
 

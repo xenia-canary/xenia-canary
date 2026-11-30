@@ -567,7 +567,7 @@ DECLARE_XBOXKRNL_EXPORT1(XeCryptHmacShaUpdate, kNone, kImplemented);
 
 void XeCryptHmacShaFinal_entry(pointer_t<XECRYPT_HMACSHA_STATE> sha_state_ptr,
                                pointer_t<uint8_t> out, dword_t out_size) {
-  XeCryptShaFinal_entry(sha_state_ptr->sha_state, 0, 0);
+  XeCryptShaFinal_entry(sha_state_ptr->sha_state, nullptr, 0);
   XeCryptShaUpdate_entry(&sha_state_ptr->sha_state[1],
                          sha_state_ptr->sha_state->state,
                          sizeof(XECRYPT_SHA_STATE::state));

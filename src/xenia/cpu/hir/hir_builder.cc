@@ -73,8 +73,8 @@ void HIRBuilder::Reset() {
   next_label_id_ = 0;
   next_value_ordinal_ = 0;
   locals_.clear();
-  block_head_ = block_tail_ = NULL;
-  current_block_ = NULL;
+  block_head_ = block_tail_ = nullptr;
+  current_block_ = nullptr;
 #if SCRIBBLE_ARENA_ON_RESET
   arena_->DebugFill();
 #endif
@@ -85,7 +85,7 @@ bool HIRBuilder::Finalize() {
   // Scan blocks in order and add fallthrough branches. These are needed for
   // analysis passes to work. We may have also added blocks out of order and
   // need to ensure they fall through in the right order.
-  for (auto block = block_head_; block != NULL; block = block->next) {
+  for (auto block = block_head_; block != nullptr; block = block->next) {
     bool needs_branch = false;
     if (block->instr_tail) {
       if (!IsUnconditionalJump(block->instr_tail)) {
@@ -106,12 +106,12 @@ bool HIRBuilder::Finalize() {
         // XELOGW("Fall-through out of the function.");
         Trap();
         Return();
-        current_block_ = NULL;
+        current_block_ = nullptr;
         break;
       }
       // Add branch.
       Branch(block->next, BRANCH_LIKELY);
-      current_block_ = NULL;
+      current_block_ = nullptr;
     }
   }
   return true;
@@ -356,16 +356,16 @@ Instr* HIRBuilder::last_instr() const {
   } else if (block_tail_) {
     return block_tail_->instr_tail;
   }
-  return NULL;
+  return nullptr;
 }
 
 Label* HIRBuilder::NewLabel() {
   Label* label = arena_->Alloc<Label>();
-  label->next = label->prev = NULL;
-  label->block = NULL;
+  label->next = label->prev = nullptr;
+  label->block = nullptr;
   label->id = next_label_id_++;
-  label->name = NULL;
-  label->tag = NULL;
+  label->name = nullptr;
+  label->tag = nullptr;
   return label;
 }
 
@@ -381,7 +381,7 @@ void HIRBuilder::MarkLabel(Label* label, Block* block) {
   }
   label->block = block;
   label->prev = block->label_tail;
-  label->next = NULL;
+  label->next = nullptr;
   if (label->prev) {
     label->prev->next = label;
     block->label_tail = label;
@@ -403,7 +403,7 @@ void HIRBuilder::InsertLabel(Label* label, Instr* prev_instr) {
     Block* next_block = prev_instr->block->next;
     if (next_block) {
       label->block = next_block;
-      label->next = NULL;
+      label->next = nullptr;
       label->prev = next_block->label_tail;
       next_block->label_tail = label;
       if (label->prev) {
@@ -443,20 +443,20 @@ void HIRBuilder::InsertLabel(Label* label, Instr* prev_instr) {
     block_tail_ = new_block;
   }
   new_block->label_head = new_block->label_tail = label;
-  new_block->incoming_edge_head = new_block->outgoing_edge_head = NULL;
+  new_block->incoming_edge_head = new_block->outgoing_edge_head = nullptr;
   label->block = new_block;
-  label->prev = label->next = NULL;
+  label->prev = label->next = nullptr;
 
   Instr* prev_next = prev_instr->next;
-  Instr* old_prev_tail = prev_block ? prev_block->instr_tail : NULL;
+  Instr* old_prev_tail = prev_block ? prev_block->instr_tail : nullptr;
   if (prev_instr->next) {
     Instr* prev_last = prev_instr->next->prev;
-    prev_last->next = NULL;
+    prev_last->next = nullptr;
     prev_block->instr_tail = prev_last;
   }
   new_block->instr_head = prev_next;
   if (new_block->instr_head) {
-    new_block->instr_head->prev = NULL;
+    new_block->instr_head->prev = nullptr;
     new_block->instr_tail = old_prev_tail;
   }
 
@@ -475,7 +475,7 @@ void HIRBuilder::ResetLabelTags() {
   while (block) {
     auto label = block->label_head;
     while (label) {
-      label->tag = 0;
+      label->tag = nullptr;
       label = label->next;
     }
     block = block->next;
@@ -675,7 +675,7 @@ Block* HIRBuilder::AppendBlock() {
   block->ordinal = UINT16_MAX;
   block->incoming_values = nullptr;
   block->arena = arena_;
-  block->next = NULL;
+  block->next = nullptr;
   block->prev = block_tail_;
   if (block_tail_) {
     block_tail_->next = block;
@@ -685,9 +685,9 @@ Block* HIRBuilder::AppendBlock() {
     block_head_ = block;
   }
   current_block_ = block;
-  block->label_head = block->label_tail = NULL;
-  block->incoming_edge_head = block->outgoing_edge_head = NULL;
-  block->instr_head = block->instr_tail = NULL;
+  block->label_head = block->label_tail = nullptr;
+  block->incoming_edge_head = block->outgoing_edge_head = nullptr;
+  block->instr_head = block->instr_tail = nullptr;
   return block;
 }
 
@@ -697,7 +697,7 @@ void HIRBuilder::EndBlock() {
     // incoming edge, just keep it around.
     return;
   }
-  current_block_ = NULL;
+  current_block_ = nullptr;
 }
 
 bool HIRBuilder::IsUnconditionalJump(Instr* instr) {
@@ -720,7 +720,7 @@ Instr* HIRBuilder::AppendInstr(const OpcodeInfo& opcode_info, uint16_t flags,
   Block* block = current_block_;
 
   Instr* instr = AllocateInstruction();
-  instr->next = NULL;
+  instr->next = nullptr;
   instr->prev = block->instr_tail;
   if (block->instr_tail) {
     block->instr_tail->next = instr;
@@ -735,8 +735,8 @@ Instr* HIRBuilder::AppendInstr(const OpcodeInfo& opcode_info, uint16_t flags,
   instr->flags = flags;
   instr->backend_flags = 0;
   instr->dest = dest;
-  instr->src1.value = instr->src2.value = instr->src3.value = NULL;
-  instr->src1_use = instr->src2_use = instr->src3_use = NULL;
+  instr->src1.value = instr->src2.value = instr->src3.value = nullptr;
+  instr->src1_use = instr->src2_use = instr->src3_use = nullptr;
   if (dest) {
     dest->def = instr;
   }
@@ -750,11 +750,11 @@ Value* HIRBuilder::AllocValue(TypeName type) {
   value->ordinal = next_value_ordinal_++;
   value->type = type;
   value->flags = 0;
-  value->def = NULL;
-  value->use_head = NULL;
-  value->last_use = NULL;
-  value->local_slot = NULL;
-  value->reg.set = NULL;
+  value->def = nullptr;
+  value->use_head = nullptr;
+  value->last_use = nullptr;
+  value->local_slot = nullptr;
+  value->reg.set = nullptr;
   value->reg.index = -1;
   return value;
 }
@@ -764,12 +764,12 @@ Value* HIRBuilder::CloneValue(Value* source) {
   value->ordinal = next_value_ordinal_++;
   value->type = source->type;
   value->flags = source->flags;
-  value->local_slot = NULL;
+  value->local_slot = nullptr;
   value->constant.v128 = source->constant.v128;
-  value->def = NULL;
-  value->use_head = NULL;
-  value->last_use = NULL;
-  value->reg.set = NULL;
+  value->def = nullptr;
+  value->use_head = nullptr;
+  value->last_use = nullptr;
+  value->reg.set = nullptr;
   value->reg.index = -1;
   return value;
 }
@@ -784,7 +784,7 @@ void HIRBuilder::Comment(std::string_view value) {
   p[size] = '\0';
   Instr* i = AppendInstr(OPCODE_COMMENT_info, 0);
   i->src1.offset = (uint64_t)p;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
 }
 
 void HIRBuilder::Comment(const StringBuffer& value) {
@@ -797,29 +797,29 @@ void HIRBuilder::Comment(const StringBuffer& value) {
   p[size] = '\0';
   Instr* i = AppendInstr(OPCODE_COMMENT_info, 0);
   i->src1.offset = (uint64_t)p;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
 }
 
 void HIRBuilder::CommentBuffer(const char* p) {
   Instr* i = AppendInstr(OPCODE_COMMENT_info, 0);
   i->src1.offset = (uint64_t)p;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
 }
 
 void HIRBuilder::Nop() {
   Instr* i = AppendInstr(OPCODE_NOP_info, 0);
-  i->src1.value = i->src2.value = i->src3.value = NULL;
+  i->src1.value = i->src2.value = i->src3.value = nullptr;
 }
 
 void HIRBuilder::SourceOffset(uint32_t offset) {
   Instr* i = AppendInstr(OPCODE_SOURCE_OFFSET_info, 0);
   i->src1.offset = offset;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
 }
 
 void HIRBuilder::DebugBreak() {
   Instr* i = AppendInstr(OPCODE_DEBUG_BREAK_info, 0);
-  i->src1.value = i->src2.value = i->src3.value = NULL;
+  i->src1.value = i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -833,13 +833,13 @@ void HIRBuilder::DebugBreakTrue(Value* cond) {
 
   Instr* i = AppendInstr(OPCODE_DEBUG_BREAK_TRUE_info, 0);
   i->set_src1(cond);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
 void HIRBuilder::Trap(uint16_t trap_code) {
   Instr* i = AppendInstr(OPCODE_TRAP_info, trap_code);
-  i->src1.value = i->src2.value = i->src3.value = NULL;
+  i->src1.value = i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -853,14 +853,14 @@ void HIRBuilder::TrapTrue(Value* cond, uint16_t trap_code) {
 
   Instr* i = AppendInstr(OPCODE_TRAP_TRUE_info, trap_code);
   i->set_src1(cond);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
 void HIRBuilder::Call(Function* symbol, uint16_t call_flags) {
   Instr* i = AppendInstr(OPCODE_CALL_info, call_flags);
   i->src1.symbol = symbol;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -875,7 +875,7 @@ void HIRBuilder::CallTrue(Value* cond, Function* symbol, uint16_t call_flags) {
   Instr* i = AppendInstr(OPCODE_CALL_TRUE_info, call_flags);
   i->set_src1(cond);
   i->src2.symbol = symbol;
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -883,7 +883,7 @@ void HIRBuilder::CallIndirect(Value* value, uint16_t call_flags) {
   ASSERT_CALL_ADDRESS_TYPE(value);
   Instr* i = AppendInstr(OPCODE_CALL_INDIRECT_info, call_flags);
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -900,20 +900,20 @@ void HIRBuilder::CallIndirectTrue(Value* cond, Value* value,
   Instr* i = AppendInstr(OPCODE_CALL_INDIRECT_TRUE_info, call_flags);
   i->set_src1(cond);
   i->set_src2(value);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   EndBlock();
 }
 
 void HIRBuilder::CallExtern(Function* symbol) {
   Instr* i = AppendInstr(OPCODE_CALL_EXTERN_info, 0);
   i->src1.symbol = symbol;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
 void HIRBuilder::Return() {
   Instr* i = AppendInstr(OPCODE_RETURN_info, 0);
-  i->src1.value = i->src2.value = i->src3.value = NULL;
+  i->src1.value = i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -928,7 +928,7 @@ void HIRBuilder::ReturnTrue(Value* cond) {
   ASSERT_ADDRESS_TYPE(cond);
   Instr* i = AppendInstr(OPCODE_RETURN_TRUE_info, 0);
   i->set_src1(cond);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -936,13 +936,13 @@ void HIRBuilder::SetReturnAddress(Value* value) {
   ASSERT_CALL_ADDRESS_TYPE(value);
   Instr* i = AppendInstr(OPCODE_SET_RETURN_ADDRESS_info, 0);
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
 }
 
 void HIRBuilder::Branch(Label* label, uint16_t branch_flags) {
   Instr* i = AppendInstr(OPCODE_BRANCH_info, branch_flags);
   i->src1.label = label;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -966,7 +966,7 @@ void HIRBuilder::BranchTrue(Value* cond, Label* label, uint16_t branch_flags) {
   Instr* i = AppendInstr(OPCODE_BRANCH_TRUE_info, branch_flags);
   i->set_src1(cond);
   i->src2.label = label;
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -981,7 +981,7 @@ void HIRBuilder::BranchFalse(Value* cond, Label* label, uint16_t branch_flags) {
   Instr* i = AppendInstr(OPCODE_BRANCH_FALSE_info, branch_flags);
   i->set_src1(cond);
   i->src2.label = label;
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   EndBlock();
 }
 
@@ -994,7 +994,7 @@ Value* HIRBuilder::Assign(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_ASSIGN_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1009,7 +1009,7 @@ Value* HIRBuilder::Cast(Value* value, TypeName target_type) {
 
   Instr* i = AppendInstr(OPCODE_CAST_info, 0, AllocValue(target_type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1024,7 +1024,7 @@ Value* HIRBuilder::ZeroExtend(Value* value, TypeName target_type) {
 
   Instr* i = AppendInstr(OPCODE_ZERO_EXTEND_info, 0, AllocValue(target_type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1039,7 +1039,7 @@ Value* HIRBuilder::SignExtend(Value* value, TypeName target_type) {
 
   Instr* i = AppendInstr(OPCODE_SIGN_EXTEND_info, 0, AllocValue(target_type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1058,7 +1058,7 @@ Value* HIRBuilder::Truncate(Value* value, TypeName target_type) {
 
   Instr* i = AppendInstr(OPCODE_TRUNCATE_info, 0, AllocValue(target_type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1067,7 +1067,7 @@ Value* HIRBuilder::Convert(Value* value, TypeName target_type,
   Instr* i =
       AppendInstr(OPCODE_CONVERT_info, round_mode, AllocValue(target_type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1077,7 +1077,7 @@ Value* HIRBuilder::Round(Value* value, RoundMode round_mode) {
   Instr* i =
       AppendInstr(OPCODE_ROUND_info, round_mode, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1087,7 +1087,7 @@ Value* HIRBuilder::VectorConvertI2F(Value* value, uint32_t arithmetic_flags) {
   Instr* i = AppendInstr(OPCODE_VECTOR_CONVERT_I2F_info, arithmetic_flags,
                          AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1097,7 +1097,7 @@ Value* HIRBuilder::VectorConvertF2I(Value* value, uint32_t arithmetic_flags) {
   Instr* i = AppendInstr(OPCODE_VECTOR_CONVERT_F2I_info, arithmetic_flags,
                          AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1179,7 +1179,7 @@ Value* HIRBuilder::LoadVectorShl(Value* sh) {
   Instr* i =
       AppendInstr(OPCODE_LOAD_VECTOR_SHL_info, 0, AllocValue(VEC128_TYPE));
   i->set_src1(sh);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1188,13 +1188,13 @@ Value* HIRBuilder::LoadVectorShr(Value* sh) {
   Instr* i =
       AppendInstr(OPCODE_LOAD_VECTOR_SHR_info, 0, AllocValue(VEC128_TYPE));
   i->set_src1(sh);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
 Value* HIRBuilder::LoadClock() {
   Instr* i = AppendInstr(OPCODE_LOAD_CLOCK_info, 0, AllocValue(INT64_TYPE));
-  i->src1.value = i->src2.value = i->src3.value = NULL;
+  i->src1.value = i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1207,7 +1207,7 @@ Value* HIRBuilder::AllocLocal(TypeName type) {
 Value* HIRBuilder::LoadLocal(Value* slot) {
   Instr* i = AppendInstr(OPCODE_LOAD_LOCAL_info, 0, AllocValue(slot->type));
   i->set_src1(slot);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1215,13 +1215,13 @@ void HIRBuilder::StoreLocal(Value* slot, Value* value) {
   Instr* i = AppendInstr(OPCODE_STORE_LOCAL_info, 0);
   i->set_src1(slot);
   i->set_src2(value);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
 }
 
 Value* HIRBuilder::LoadContext(size_t offset, TypeName type) {
   Instr* i = AppendInstr(OPCODE_LOAD_CONTEXT_info, 0, AllocValue(type));
   i->src1.offset = offset;
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1229,7 +1229,7 @@ void HIRBuilder::StoreContext(size_t offset, Value* value) {
   Instr* i = AppendInstr(OPCODE_STORE_CONTEXT_info, 0);
   i->src1.offset = offset;
   i->set_src2(value);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
 }
 
 void HIRBuilder::ContextBarrier() {
@@ -1241,7 +1241,7 @@ Value* HIRBuilder::LoadMmio(cpu::MMIORange* mmio_range, uint32_t address,
   Instr* i = AppendInstr(OPCODE_LOAD_MMIO_info, 0, AllocValue(type));
   i->src1.offset = reinterpret_cast<uint64_t>(mmio_range);
   i->src2.offset = address;
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1259,7 +1259,7 @@ Value* HIRBuilder::LoadOffset(Value* address, Value* offset, TypeName type,
   Instr* i = AppendInstr(OPCODE_LOAD_OFFSET_info, load_flags, AllocValue(type));
   i->set_src1(address);
   i->set_src2(offset);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1276,7 +1276,7 @@ Value* HIRBuilder::Load(Value* address, TypeName type, uint32_t load_flags) {
   ASSERT_ADDRESS_TYPE(address);
   Instr* i = AppendInstr(OPCODE_LOAD_info, load_flags, AllocValue(type));
   i->set_src1(address);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1285,7 +1285,7 @@ Value* HIRBuilder::LoadWithReserve(Value* address, TypeName type) {
 
   Instr* i = AppendInstr(OPCODE_RESERVED_LOAD_info, 0, AllocValue(type));
   i->set_src1(address);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
 
   return i->dest;
 }
@@ -1296,7 +1296,7 @@ Value* HIRBuilder::StoreWithReserve(Value* address, Value* value,
   Instr* i = AppendInstr(OPCODE_RESERVED_STORE_info, 0, AllocValue(INT8_TYPE));
   i->set_src1(address);
   i->set_src2(value);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 void HIRBuilder::Store(Value* address, Value* value, uint32_t store_flags) {
@@ -1304,20 +1304,20 @@ void HIRBuilder::Store(Value* address, Value* value, uint32_t store_flags) {
   Instr* i = AppendInstr(OPCODE_STORE_info, store_flags);
   i->set_src1(address);
   i->set_src2(value);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
 }
 Value* HIRBuilder::LoadVectorLeft(Value* address) {
   ASSERT_ADDRESS_TYPE(address);
   Instr* i = AppendInstr(OPCODE_LVL_info, 0, AllocValue(VEC128_TYPE));
   i->set_src1(address);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 Value* HIRBuilder::LoadVectorRight(Value* address) {
   ASSERT_ADDRESS_TYPE(address);
   Instr* i = AppendInstr(OPCODE_LVR_info, 0, AllocValue(VEC128_TYPE));
   i->set_src1(address);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 void HIRBuilder::StoreVectorLeft(Value* address, Value* value) {
@@ -1325,14 +1325,14 @@ void HIRBuilder::StoreVectorLeft(Value* address, Value* value) {
   Instr* i = AppendInstr(OPCODE_STVL_info, 0);
   i->set_src1(address);
   i->set_src2(value);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
 }
 void HIRBuilder::StoreVectorRight(Value* address, Value* value) {
   ASSERT_ADDRESS_TYPE(address);
   Instr* i = AppendInstr(OPCODE_STVR_info, 0);
   i->set_src1(address);
   i->set_src2(value);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
 }
 void HIRBuilder::Memset(Value* address, Value* value, Value* length) {
   ASSERT_ADDRESS_TYPE(address);
@@ -1350,7 +1350,7 @@ void HIRBuilder::CacheControl(Value* address, size_t cache_line_size,
   Instr* i = AppendInstr(OPCODE_CACHE_CONTROL_info, uint32_t(type));
   i->set_src1(address);
   i->src2.offset = cache_line_size;
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
 }
 
 void HIRBuilder::MemoryBarrier(uint32_t flags) {
@@ -1381,7 +1381,7 @@ Value* HIRBuilder::Max(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_MAX_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1394,7 +1394,7 @@ Value* HIRBuilder::VectorMax(Value* value1, Value* value2, TypeName part_type,
       AppendInstr(OPCODE_VECTOR_MAX_info, flags, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1409,7 +1409,7 @@ Value* HIRBuilder::Min(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_MIN_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1422,7 +1422,7 @@ Value* HIRBuilder::VectorMin(Value* value1, Value* value2, TypeName part_type,
       AppendInstr(OPCODE_VECTOR_MIN_info, flags, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1491,7 +1491,7 @@ Value* HIRBuilder::IsFalse(Value* value) {
 Value* HIRBuilder::IsNan(Value* value) {
   Instr* i = AppendInstr(OPCODE_IS_NAN_info, 0, AllocValue(INT8_TYPE));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1505,7 +1505,7 @@ Value* HIRBuilder::CompareXX(const OpcodeInfo& opcode, Value* value1,
   Instr* i = AppendInstr(opcode, 0, AllocValue(INT8_TYPE));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1552,7 +1552,7 @@ Value* HIRBuilder::CompareUGE(Value* value1, Value* value2) {
 Value* HIRBuilder::DidSaturate(Value* value) {
   Instr* i = AppendInstr(OPCODE_DID_SATURATE_info, 0, AllocValue(INT8_TYPE));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1566,7 +1566,7 @@ Value* HIRBuilder::VectorCompareXX(const OpcodeInfo& opcode, Value* value1,
   Instr* i = AppendInstr(opcode, part_type, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1638,7 +1638,7 @@ Value* HIRBuilder::Add(Value* value1, Value* value2,
       AppendInstr(OPCODE_ADD_info, arithmetic_flags, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1668,7 +1668,7 @@ Value* HIRBuilder::VectorAdd(Value* value1, Value* value2, TypeName part_type,
                          AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1680,7 +1680,7 @@ Value* HIRBuilder::Sub(Value* value1, Value* value2,
       AppendInstr(OPCODE_SUB_info, arithmetic_flags, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1697,7 +1697,7 @@ Value* HIRBuilder::VectorSub(Value* value1, Value* value2, TypeName part_type,
                          AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1709,7 +1709,7 @@ Value* HIRBuilder::Mul(Value* value1, Value* value2,
       AppendInstr(OPCODE_MUL_info, arithmetic_flags, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1721,7 +1721,7 @@ Value* HIRBuilder::MulHi(Value* value1, Value* value2,
                          AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1733,7 +1733,7 @@ Value* HIRBuilder::Div(Value* value1, Value* value2,
       AppendInstr(OPCODE_DIV_info, arithmetic_flags, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1770,7 +1770,7 @@ Value* HIRBuilder::MulSub(Value* value1, Value* value2, Value* value3,
 Value* HIRBuilder::Neg(Value* value) {
   Instr* i = AppendInstr(OPCODE_NEG_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1779,7 +1779,7 @@ Value* HIRBuilder::Abs(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_ABS_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1788,7 +1788,7 @@ Value* HIRBuilder::Sqrt(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_SQRT_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1797,7 +1797,7 @@ Value* HIRBuilder::RSqrt(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_RSQRT_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1806,7 +1806,7 @@ Value* HIRBuilder::Recip(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_RECIP_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1815,7 +1815,7 @@ Value* HIRBuilder::Pow2(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_POW2_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1824,7 +1824,7 @@ Value* HIRBuilder::Log2(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_LOG2_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1836,7 +1836,7 @@ Value* HIRBuilder::DotProduct3(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_DOT_PRODUCT_3_info, 0, AllocValue(VEC128_TYPE));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1848,7 +1848,7 @@ Value* HIRBuilder::DotProduct4(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_DOT_PRODUCT_4_info, 0, AllocValue(VEC128_TYPE));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1868,7 +1868,7 @@ Value* HIRBuilder::And(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_AND_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1887,7 +1887,7 @@ Value* HIRBuilder::AndNot(Value* value1, Value* value2) {
     Instr* i = AppendInstr(OPCODE_AND_NOT_info, 0, AllocValue(value1->type));
     i->set_src1(value1);
     i->set_src2(value2);
-    i->src3.value = NULL;
+    i->src3.value = nullptr;
     return i->dest;
   }
 }
@@ -1908,7 +1908,7 @@ Value* HIRBuilder::Or(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_OR_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1924,7 +1924,7 @@ Value* HIRBuilder::Xor(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_XOR_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1939,7 +1939,7 @@ Value* HIRBuilder::Not(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_NOT_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1959,7 +1959,7 @@ Value* HIRBuilder::Shl(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_SHL_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 Value* HIRBuilder::Shl(Value* value1, int8_t value2) {
@@ -1974,7 +1974,7 @@ Value* HIRBuilder::VectorShl(Value* value1, Value* value2, TypeName part_type) {
       AppendInstr(OPCODE_VECTOR_SHL_info, part_type, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -1992,7 +1992,7 @@ Value* HIRBuilder::Shr(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_SHR_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 Value* HIRBuilder::Shr(Value* value1, int8_t value2) {
@@ -2007,7 +2007,7 @@ Value* HIRBuilder::VectorShr(Value* value1, Value* value2, TypeName part_type) {
       AppendInstr(OPCODE_VECTOR_SHR_info, part_type, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2025,7 +2025,7 @@ Value* HIRBuilder::Sha(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_SHA_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 Value* HIRBuilder::Sha(Value* value1, int8_t value2) {
@@ -2040,7 +2040,7 @@ Value* HIRBuilder::VectorSha(Value* value1, Value* value2, TypeName part_type) {
       AppendInstr(OPCODE_VECTOR_SHA_info, part_type, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2059,7 +2059,7 @@ Value* HIRBuilder::RotateLeft(Value* value1, Value* value2) {
   Instr* i = AppendInstr(OPCODE_ROTATE_LEFT_info, 0, AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2072,7 +2072,7 @@ Value* HIRBuilder::VectorRotateLeft(Value* value1, Value* value2,
                          AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2090,7 +2090,7 @@ Value* HIRBuilder::VectorAverage(Value* value1, Value* value2,
                          AllocValue(value1->type));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2101,7 +2101,7 @@ Value* HIRBuilder::ByteSwap(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_BYTE_SWAP_info, 0, AllocValue(value->type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2121,7 +2121,7 @@ Value* HIRBuilder::CountLeadingZeros(Value* value) {
 
   Instr* i = AppendInstr(OPCODE_CNTLZ_info, 0, AllocValue(INT8_TYPE));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2151,7 +2151,7 @@ Value* HIRBuilder::Extract(Value* value, Value* index, TypeName target_type) {
   Instr* i = AppendInstr(OPCODE_EXTRACT_info, 0, AllocValue(target_type));
   i->set_src1(value);
   i->set_src2(trunc_index);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2164,7 +2164,7 @@ Value* HIRBuilder::Splat(Value* value, TypeName target_type) {
 
   Instr* i = AppendInstr(OPCODE_SPLAT_info, 0, AllocValue(target_type));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2198,7 +2198,7 @@ Value* HIRBuilder::Swizzle(Value* value, TypeName part_type,
       AppendInstr(OPCODE_SWIZZLE_info, part_type, AllocValue(value->type));
   i->set_src1(value);
   i->src2.offset = swizzle_mask;
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2220,7 +2220,7 @@ Value* HIRBuilder::Pack(Value* value1, Value* value2, uint32_t pack_flags) {
   Instr* i = AppendInstr(OPCODE_PACK_info, pack_flags, AllocValue(VEC128_TYPE));
   i->set_src1(value1);
   i->set_src2(value2);
-  i->src3.value = NULL;
+  i->src3.value = nullptr;
   return i->dest;
 }
 
@@ -2231,7 +2231,7 @@ Value* HIRBuilder::Unpack(Value* value, uint32_t pack_flags) {
   Instr* i =
       AppendInstr(OPCODE_UNPACK_info, pack_flags, AllocValue(VEC128_TYPE));
   i->set_src1(value);
-  i->src2.value = i->src3.value = NULL;
+  i->src2.value = i->src3.value = nullptr;
   return i->dest;
 }
 

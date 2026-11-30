@@ -487,7 +487,7 @@ class Win32Timer : public Win32Handle<Timer> {
     due_time_li.QuadPart = WClock_::to_file_time(due_time);
     auto completion_routine =
         callback_ ? reinterpret_cast<PTIMERAPCROUTINE>(CompletionRoutine)
-                  : NULL;
+                  : nullptr;
     return SetWaitableTimer(handle_, &due_time_li, 0, completion_routine, this,
                             false)
                ? true
@@ -531,7 +531,7 @@ class Win32Timer : public Win32Handle<Timer> {
       // next kernel clock tick.
       LARGE_INTEGER past;
       past.QuadPart = 1;
-      SetWaitableTimer(handle, &past, 0, NULL, NULL, false);
+      SetWaitableTimer(handle, &past, 0, nullptr, nullptr, false);
 
       if (callback) {
         callback();
@@ -585,7 +585,7 @@ class Win32Timer : public Win32Handle<Timer> {
 };
 
 std::unique_ptr<Timer> Timer::CreateManualResetTimer() {
-  HANDLE handle = CreateWaitableTimer(NULL, true, NULL);
+  HANDLE handle = CreateWaitableTimer(nullptr, true, nullptr);
   if (handle) {
     return std::make_unique<Win32Timer>(handle);
   } else {
@@ -595,7 +595,7 @@ std::unique_ptr<Timer> Timer::CreateManualResetTimer() {
 }
 
 std::unique_ptr<Timer> Timer::CreateSynchronizationTimer() {
-  HANDLE handle = CreateWaitableTimer(NULL, false, NULL);
+  HANDLE handle = CreateWaitableTimer(nullptr, false, nullptr);
   if (handle) {
     return std::make_unique<Win32Timer>(handle);
   } else {
@@ -745,8 +745,8 @@ std::unique_ptr<Thread> Thread::Create(CreationParameters params,
   auto start_data =
       new ThreadStartData({std::move(start_routine), blocking_depth});
   HANDLE handle =
-      CreateThread(NULL, params.stack_size, ThreadStartRoutine, start_data,
-                   params.create_suspended ? CREATE_SUSPENDED : 0, NULL);
+      CreateThread(nullptr, params.stack_size, ThreadStartRoutine, start_data,
+                   params.create_suspended ? CREATE_SUSPENDED : 0, nullptr);
   if (handle) {
     return std::make_unique<Win32Thread>(handle, std::move(blocking_depth),
                                          params.create_suspended);

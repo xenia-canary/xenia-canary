@@ -455,7 +455,7 @@ uint64_t Emulator::GetPersistentEmulatorFlags() {
     return 0ULL;
   }
 
-  lstat = RegQueryValueExA(xenia_hkey, "XEFLAGS", 0, NULL,
+  lstat = RegQueryValueExA(xenia_hkey, "XEFLAGS", nullptr, nullptr,
                            reinterpret_cast<LPBYTE>(&value), &value_size);
   RegCloseKey(xenia_hkey);
   if (lstat) {

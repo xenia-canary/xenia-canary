@@ -34,7 +34,7 @@ using xe::cpu::hir::Label;
 using xe::cpu::hir::Value;
 
 int InstrEmit_branch(PPCHIRBuilder& f, const char* src, uint64_t cia,
-                     Value* nia, bool lk, Value* cond = NULL,
+                     Value* nia, bool lk, Value* cond = nullptr,
                      bool expect_true = true, bool nia_is_lr = false) {
   uint32_t call_flags = 0;
 
@@ -66,7 +66,7 @@ int InstrEmit_branch(PPCHIRBuilder& f, const char* src, uint64_t cia,
     if (nia_value == f.function()->address() && lk) {
       is_recursion = true;
     }
-    Label* label = is_recursion ? NULL : f.LookupLabel(nia_value);
+    Label* label = is_recursion ? nullptr : f.LookupLabel(nia_value);
     if (label) {
       // Branch to label.
       uint32_t branch_flags = 0;
@@ -187,7 +187,7 @@ int InstrEmit_bcx(PPCHIRBuilder& f, const InstrData& i) {
   // 01234 (docs)
   // 43210 (real)
 
-  Value* ctr_ok = NULL;
+  Value* ctr_ok = nullptr;
   if (select_bits(i.B.BO, 2, 2)) {
     // Ignore ctr.
   } else {
@@ -206,7 +206,7 @@ int InstrEmit_bcx(PPCHIRBuilder& f, const InstrData& i) {
     }
   }
 
-  Value* cond_ok = NULL;
+  Value* cond_ok = nullptr;
   bool not_cond_ok = false;
   if (select_bits(i.B.BO, 4, 4)) {
     // Ignore cond.
@@ -223,7 +223,7 @@ int InstrEmit_bcx(PPCHIRBuilder& f, const InstrData& i) {
   }
 
   // We do a bit of optimization here to make the llvm assembly easier to read.
-  Value* ok = NULL;
+  Value* ok = nullptr;
   bool expect_true = true;
   if (ctr_ok && cond_ok) {
     if (not_cond_ok) {
@@ -258,7 +258,7 @@ int InstrEmit_bcctrx(PPCHIRBuilder& f, const InstrData& i) {
   // 01234 (docs)
   // 43210 (real)
 
-  Value* cond_ok = NULL;
+  Value* cond_ok = nullptr;
   bool not_cond_ok = false;
   if (select_bits(i.XL.BO, 4, 4)) {
     // Ignore cond.
@@ -293,7 +293,7 @@ int InstrEmit_bclrx(PPCHIRBuilder& f, const InstrData& i) {
   // 01234 (docs)
   // 43210 (real)
 
-  Value* ctr_ok = NULL;
+  Value* ctr_ok = nullptr;
   if (select_bits(i.XL.BO, 2, 2)) {
     // Ignore ctr.
   } else {
@@ -312,7 +312,7 @@ int InstrEmit_bclrx(PPCHIRBuilder& f, const InstrData& i) {
     }
   }
 
-  Value* cond_ok = NULL;
+  Value* cond_ok = nullptr;
   bool not_cond_ok = false;
   if (select_bits(i.XL.BO, 4, 4)) {
     // Ignore cond.
@@ -329,7 +329,7 @@ int InstrEmit_bclrx(PPCHIRBuilder& f, const InstrData& i) {
   }
 
   // We do a bit of optimization here to make the llvm assembly easier to read.
-  Value* ok = NULL;
+  Value* ok = nullptr;
   bool expect_true = true;
   if (ctr_ok && cond_ok) {
     if (not_cond_ok) {

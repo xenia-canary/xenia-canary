@@ -408,7 +408,7 @@ DECLARE_XBOXKRNL_EXPORT1(RtlDowncaseUnicodeChar, kNone, kImplemented);
 // https://undocumented.ntinternals.net/UserMode/Undocumented%20Functions/Executable%20Images/RtlImageNtHeader.html
 static XIMAGE_NT_HEADERS32* ImageNtHeader(uint8_t* module) {
   if (!module) {
-    return 0;
+    return nullptr;
   }
 
   // Little-endian! no swapping!
@@ -416,14 +416,14 @@ static XIMAGE_NT_HEADERS32* ImageNtHeader(uint8_t* module) {
   auto dos_header = module;
   auto dos_magic = *reinterpret_cast<const uint16_t*>(&dos_header[0x00]);
   if (dos_magic != 0x5A4D) {  // 'MZ'
-    return 0;
+    return nullptr;
   }
   auto dos_lfanew = *reinterpret_cast<const int32_t*>(&dos_header[0x3C]);
 
   auto nt_header = &dos_header[dos_lfanew];
   auto nt_magic = *reinterpret_cast<const uint32_t*>(&nt_header[0x00]);
   if (nt_magic != 0x4550) {  // 'PE'
-    return 0;
+    return nullptr;
   }
   return reinterpret_cast<XIMAGE_NT_HEADERS32*>(nt_header);
 }

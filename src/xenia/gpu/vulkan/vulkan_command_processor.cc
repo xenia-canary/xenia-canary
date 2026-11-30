@@ -4650,7 +4650,7 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
       bind_sparse_info.imageOpaqueBindCount = 0;
       bind_sparse_info.pImageOpaqueBinds = nullptr;
       bind_sparse_info.imageBindCount = 0;
-      bind_sparse_info.pImageBinds = 0;
+      bind_sparse_info.pImageBinds = nullptr;
       bind_sparse_info.signalSemaphoreCount = 1;
       bind_sparse_info.pSignalSemaphores = &bind_sparse_semaphore;
       VkResult bind_sparse_result;

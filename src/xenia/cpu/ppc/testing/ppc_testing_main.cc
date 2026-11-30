@@ -170,7 +170,7 @@ class TestSuite {
       }
       std::string address(line_buffer, t_test_ - line_buffer);
       std::string name(t_test_ + strlen(" t test_"));
-      test_cases_.emplace_back(START_ADDRESS + std::stoul(address, 0, 16),
+      test_cases_.emplace_back(START_ADDRESS + std::stoul(address, nullptr, 16),
                                name);
     }
     fclose(f);

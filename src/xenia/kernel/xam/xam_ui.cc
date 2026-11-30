@@ -1131,7 +1131,7 @@ dword_result_t XamShowCreateProfileUIEx_entry(dword_t user_index, dword_t flag,
 DECLARE_XAM_EXPORT1(XamShowCreateProfileUIEx, kUserProfiles, kImplemented);
 
 dword_result_t XamShowCreateProfileUI_entry(dword_t user_index, dword_t flag) {
-  return xeXamShowCreateProfileUIEx(user_index, flag, 0);
+  return xeXamShowCreateProfileUIEx(user_index, flag, nullptr);
 }
 DECLARE_XAM_EXPORT1(XamShowCreateProfileUI, kUserProfiles, kImplemented);
 

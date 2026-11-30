@@ -53,7 +53,7 @@ void ImGuiGuestNotification::UpdateNotificationState() {
           PlaySound(std::wstring(notification_sound_path.begin(),
                                  notification_sound_path.end())
                         .c_str(),
-                    NULL,
+                    nullptr,
                     SND_FILENAME | SND_NODEFAULT | SND_NOSTOP | SND_ASYNC);
         }
       }
@@ -161,7 +161,7 @@ void AchievementNotificationWindow::OnDraw(ImGuiIO& io) {
                         default_notification_background_color);
   ImGui::PushStyleColor(ImGuiCol_Border, default_notification_border_color);
 
-  ImGui::Begin("Notification Window", NULL, NOTIFY_TOAST_FLAGS);
+  ImGui::Begin("Notification Window", nullptr, NOTIFY_TOAST_FLAGS);
   {
     ImGui::PushFont(nullptr, font_size);
     // Set offset to image to prevent it from being right on border.
@@ -243,7 +243,7 @@ void XNotifyWindow::OnDraw(ImGuiIO& io) {
                         default_notification_background_color);
   ImGui::PushStyleColor(ImGuiCol_Border, default_notification_border_color);
 
-  ImGui::Begin("Notification Window", NULL, NOTIFY_TOAST_FLAGS);
+  ImGui::Begin("Notification Window", nullptr, NOTIFY_TOAST_FLAGS);
   {
     ImGui::PushFont(nullptr, font_size);
     // Set offset to image to prevent it from being right on border.
