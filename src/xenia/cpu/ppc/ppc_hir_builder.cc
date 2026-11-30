@@ -9,8 +9,8 @@
 
 #include "xenia/cpu/ppc/ppc_hir_builder.h"
 
-#include <stddef.h>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 
 #include "third_party/fmt/include/fmt/format.h"

@@ -9,7 +9,7 @@
 
 #include "xenia/cpu/backend/x64/x64_emitter.h"
 
-#include <stddef.h>
+#include <cstddef>
 
 #include <climits>
 #include <cstring>

@@ -9,8 +9,8 @@
 
 #include "xenia/cpu/ppc/ppc_emit-private.h"
 
-#include <stddef.h>
 #include <algorithm>
+#include <cstddef>
 #include "xenia/base/assert.h"
 #include "xenia/base/cvar.h"
 #include "xenia/cpu/ppc/ppc_context.h"

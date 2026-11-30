@@ -15,7 +15,7 @@
 #include "xenia/cpu/ppc/ppc_frontend.h"
 #include "xenia/cpu/ppc/ppc_hir_builder.h"
 
-#include <stddef.h>
+#include <cstddef>
 // chrispy: added this, we can have simpler control flow and do dce on the
 // inputs
 DEFINE_bool(ignore_trap_instructions, true,

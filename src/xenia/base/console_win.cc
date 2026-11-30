@@ -7,8 +7,8 @@
  ******************************************************************************
  */
 
-#include <stdio.h>
-#include <stdlib.h>
+#include <cstdio>
+#include <cstdlib>
 
 #include "xenia/base/console.h"
 #include "xenia/base/platform_win.h"

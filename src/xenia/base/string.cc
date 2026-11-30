@@ -9,7 +9,7 @@
 
 #include "xenia/base/string.h"
 
-#include <string.h>
+#include <cstring>
 
 #include "xenia/base/platform.h"
 #if XE_PLATFORM_WIN32
