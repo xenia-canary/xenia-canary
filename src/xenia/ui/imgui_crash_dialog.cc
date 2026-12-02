@@ -27,10 +27,10 @@ constexpr double kStatusDuration = 3.0;
 class CrashDialog final : public ImGuiDialog {
  public:
   CrashDialog(ImGuiDrawer* imgui_drawer, CrashReport report)
-      : ImGuiDialog(imgui_drawer), report_(std::move(report)) {
-    popup_id_ = fmt::format("Crash###xe_crash_dialog_{}", GetWindowId());
-    dump_buffer_ = report_.dump;
-  }
+      : ImGuiDialog(imgui_drawer),
+        report_(std::move(report)),
+        popup_id_(fmt::format("Crash###xe_crash_dialog_{}", GetWindowId())),
+        dump_buffer_(report_.dump) {}
 
   void OnDraw(ImGuiIO& io) override {
     const bool first_draw = !opened_;
