@@ -1395,14 +1395,11 @@ class PosixCondition<Thread> final : public PosixConditionBase {
     return terminate_requested_ && !exiting_;
   }
 
-  // Unwinds the calling thread, which must be this thread. ThreadStartRoutine
-  // signals the handle on the way out.
+  // Unwinds the calling thread, which must be this thread.
   [[noreturn]] void ExitCurrentThread() {
     exiting_ = true;
 
-    if (adopted_) {
-      OnExit();
-    }
+    OnExit();
 
     pthread_exit(reinterpret_cast<void*>(
         static_cast<intptr_t>(pending_exit_code_.load())));
@@ -1420,6 +1417,10 @@ class PosixCondition<Thread> final : public PosixConditionBase {
 
   // Called on the thread itself as it exits, by returning or unwinding.
   void OnExit() {
+    if (exit_notified_.exchange(true)) {
+      return;
+    }
+
     {
       std::unique_lock lock(state_mutex_);
       state_ = State::kFinished;
@@ -1559,7 +1560,8 @@ class PosixCondition<Thread> final : public PosixConditionBase {
   State state_;  // Protected by state_mutex_
   // Written under state_mutex_, but read from the suspend signal handler.
   std::atomic<uint32_t> suspend_count_;
-  std::atomic<bool> joined_{false};  // Prevents a second pthread_join
+  std::atomic<bool> joined_{false};         // Prevents a second pthread_join
+  std::atomic<bool> exit_notified_{false};  // OnExit has run
   sem_t suspend_sem_;  // Async-signal-safe suspend/resume semaphore
   // Set by Terminate from another thread, read by the thread at safe points
   // and from signal handlers.
