@@ -256,6 +256,7 @@ class Logger {
   static constexpr size_t kBlockIndexMask = kBlockCount - 1;
 
   static constexpr size_t kMaxLineLength = kBufferSize / 2 - sizeof(LogLine);
+  static constexpr size_t kMaxBatchBlockCount = kBlockCount / 2;
 
   static const size_t kClaimStrategyFootprint =
       sizeof(std::atomic<dp::sequence_t>[kBlockCount]);
@@ -296,11 +297,15 @@ class Logger {
       // many blocks needed for at least one log line.
       auto next_range = dp::sequence_range(next_sequence, desired_count);
 
-      claim_strategy_.wait_until_published(next_range.last(), last_sequence);
+      const dp::sequence_t published = claim_strategy_.wait_until_published(
+          next_range.last(), last_sequence);
+
+      const size_t available_count = std::min(
+          static_cast<size_t>(dp::difference(published, next_sequence) + 1),
+          kMaxBatchBlockCount);
+      auto available_range = dp::sequence_range(next_sequence, available_count);
 
       size_t read_count = 0;
-      auto available_range = next_range;
-      auto available_count = available_range.size();
 
       rb.set_write_offset(BlockOffset(available_range.end()));
 
