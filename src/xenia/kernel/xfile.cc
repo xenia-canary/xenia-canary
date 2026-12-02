@@ -8,6 +8,9 @@
  */
 
 #include "xenia/kernel/xfile.h"
+
+#include <algorithm>
+
 #include "xenia/vfs/virtual_file_system.h"
 
 #include "xenia/base/byte_stream.h"
@@ -331,6 +334,60 @@ X_STATUS XFile::Write(uint32_t buffer_guest_address, uint32_t buffer_length,
   if (out_bytes_written) {
     *out_bytes_written = uint32_t(bytes_written);
   }
+
+  async_event_->Set();
+  return result;
+}
+
+X_STATUS XFile::WriteGather(uint32_t segments_guest_address, uint32_t length,
+                            uint64_t byte_offset, uint32_t* out_bytes_written,
+                            uint32_t apc_context) {
+  std::lock_guard<std::mutex> lock(file_lock_);
+
+  if (byte_offset == uint64_t(-1)) {
+    // Write from current position.
+    byte_offset = position_;
+  }
+
+  // Like ReadScatter, the segments are FILE_SEGMENT_ELEMENTs that each point
+  // at one 4 KiB page, and only the last one may be partly used.
+  auto segments = reinterpret_cast<xe::be<uint32_t>*>(
+      memory()->TranslateVirtual(segments_guest_address));
+  constexpr uint32_t page_size = 4096;
+
+  X_STATUS result = X_STATUS_SUCCESS;
+  uint32_t written_total = 0;
+
+  while (written_total < length) {
+    uint32_t write_length = std::min(length - written_total, page_size);
+    size_t bytes_written = 0;
+    result = file_->WriteSync(
+        std::span<uint8_t>(memory()->TranslateVirtual(*segments), write_length),
+        size_t(byte_offset + written_total), &bytes_written);
+
+    if (XFAILED(result)) {
+      break;
+    }
+
+    written_total += uint32_t(bytes_written);
+    position_ = byte_offset + written_total;
+
+    if (bytes_written != write_length) {
+      break;
+    }
+
+    segments++;
+  }
+
+  if (out_bytes_written) {
+    *out_bytes_written = written_total;
+  }
+
+  XIOCompletion::IONotification notify;
+  notify.apc_context = apc_context;
+  notify.num_bytes = written_total;
+  notify.status = result;
+  NotifyIOCompletionPorts(notify);
 
   async_event_->Set();
   return result;

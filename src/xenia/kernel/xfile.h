@@ -183,6 +183,10 @@ class XFile : public XObject {
                  uint64_t byte_offset, uint32_t* out_bytes_written,
                  uint32_t apc_context, bool* out_pending = nullptr);
 
+  X_STATUS WriteGather(uint32_t segments_guest_address, uint32_t length,
+                       uint64_t byte_offset, uint32_t* out_bytes_written,
+                       uint32_t apc_context);
+
   X_STATUS SetLength(size_t length);
   X_STATUS Rename(const std::filesystem::path file_path);
 
