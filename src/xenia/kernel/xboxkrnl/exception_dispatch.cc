@@ -212,6 +212,11 @@ constexpr uint32_t kUnwindModeFindR12 = 1;     // the base a save helper uses
 constexpr uint32_t kUnwindModeProlog = 2;      // prologs, backwards
 constexpr uint32_t kUnwindModeSaveHelper = 3;  // save helpers, backwards
 
+// Packs an opcode and a mode into one switch key.
+constexpr uint32_t UnwindCase(uint32_t opcode, uint32_t mode) {
+  return (opcode << 2) | mode;
+}
+
 UnwindOp ClassifyUnwindOp(uint32_t instruction, uint32_t mode, uint32_t address,
                           uint32_t* branch_target, uint32_t* branch_entry) {
   const uint32_t opcode = instruction >> 26;
@@ -220,12 +225,12 @@ UnwindOp ClassifyUnwindOp(uint32_t instruction, uint32_t mode, uint32_t address,
   const uint32_t rb = (instruction >> 11) & 0x1F;
   const bool is_lr_spr = (instruction & 0x001FF800) == 0x00080000;
 
-  switch ((opcode << 2) | mode) {
-    case (14 << 2) | kUnwindModeForward:  // addi
+  switch (UnwindCase(opcode, mode)) {
+    case UnwindCase(14, kUnwindModeForward):  // addi
       return UnwindOp::kAddImmediate;
-    case (14 << 2) | kUnwindModeFindR12:  // addi r12, r1, d
+    case UnwindCase(14, kUnwindModeFindR12):  // addi r12, r1, d
       return rs == 12 && ra == 1 ? UnwindOp::kR12FromR1 : UnwindOp::kNone;
-    case (18 << 2) | kUnwindModeProlog: {  // b, bl
+    case UnwindCase(18, kUnwindModeProlog): {  // b, bl
       uint32_t target =
           static_cast<uint32_t>(static_cast<int32_t>(instruction << 6) >> 6) &
           ~3u;
@@ -263,76 +268,76 @@ UnwindOp ClassifyUnwindOp(uint32_t instruction, uint32_t mode, uint32_t address,
 
       return UnwindOp::kNone;
     }
-    case (19 << 2) | kUnwindModeForward:
+    case UnwindCase(19, kUnwindModeForward):
       return instruction == kInstructionBlr ? UnwindOp::kReturn
                                             : UnwindOp::kNone;
-    case (19 << 2) | kUnwindModeFindR12:
-    case (19 << 2) | kUnwindModeProlog:
-    case (19 << 2) | kUnwindModeSaveHelper:
+    case UnwindCase(19, kUnwindModeFindR12):
+    case UnwindCase(19, kUnwindModeProlog):
+    case UnwindCase(19, kUnwindModeSaveHelper):
       return (instruction & 0x7FE) == 0x64 ? UnwindOp::kSetFrame
                                            : UnwindOp::kNone;
-    case (31 << 2) | kUnwindModeForward:
-    case (31 << 2) | kUnwindModeFindR12:
-    case (31 << 2) | kUnwindModeProlog:
-    case (31 << 2) | kUnwindModeSaveHelper: {
+    case UnwindCase(31, kUnwindModeForward):
+    case UnwindCase(31, kUnwindModeFindR12):
+    case UnwindCase(31, kUnwindModeProlog):
+    case UnwindCase(31, kUnwindModeSaveHelper): {
       const uint32_t xo = (instruction >> 1) & 0x3FF;
-      switch ((xo << 2) | mode) {
-        case (19 << 2) | kUnwindModeProlog:  // mfcr
-        case (19 << 2) | kUnwindModeSaveHelper:
+      switch (UnwindCase(xo, mode)) {
+        case UnwindCase(19, kUnwindModeProlog):  // mfcr
+        case UnwindCase(19, kUnwindModeSaveHelper):
           return UnwindOp::kMoveCr;
-        case (144 << 2) | kUnwindModeForward:  // mtcrf
+        case UnwindCase(144, kUnwindModeForward):  // mtcrf
           return (instruction & 0xFF000) == 0xFF000 ? UnwindOp::kMoveCr
                                                     : UnwindOp::kNone;
-        case (183 << 2) | kUnwindModeFindR12:  // stwux
-        case (183 << 2) | kUnwindModeProlog:
-        case (183 << 2) | kUnwindModeSaveHelper:
+        case UnwindCase(183, kUnwindModeFindR12):  // stwux
+        case UnwindCase(183, kUnwindModeProlog):
+        case UnwindCase(183, kUnwindModeSaveHelper):
           if (rs != 1 || ra != 1) {
             return UnwindOp::kNone;
           }
 
           return mode == kUnwindModeFindR12 ? UnwindOp::kFrameToR12
                                             : UnwindOp::kPopFrame;
-        case (339 << 2) | kUnwindModeProlog:  // mfspr
+        case UnwindCase(339, kUnwindModeProlog):  // mfspr
           return is_lr_spr ? UnwindOp::kMoveLr : UnwindOp::kNone;
-        case (444 << 2) | kUnwindModeForward:  // or
+        case UnwindCase(444, kUnwindModeForward):  // or
           return rs == rb ? UnwindOp::kCopyToRs : UnwindOp::kNone;
-        case (444 << 2) | kUnwindModeFindR12:
+        case UnwindCase(444, kUnwindModeFindR12):
           return rs == rb && ra == 12 && rb == 1 ? UnwindOp::kR1FromR12
                                                  : UnwindOp::kNone;
-        case (444 << 2) | kUnwindModeProlog:
-        case (444 << 2) | kUnwindModeSaveHelper:
+        case UnwindCase(444, kUnwindModeProlog):
+        case UnwindCase(444, kUnwindModeSaveHelper):
           return rs == rb && rb != 1 ? UnwindOp::kCopyToRa : UnwindOp::kNone;
-        case (467 << 2) | kUnwindModeForward:  // mtspr
+        case UnwindCase(467, kUnwindModeForward):  // mtspr
           return is_lr_spr ? UnwindOp::kMoveLr : UnwindOp::kNone;
         default:
           return UnwindOp::kNone;
       }
     }
-    case (32 << 2) | kUnwindModeForward:  // lwz
+    case UnwindCase(32, kUnwindModeForward):  // lwz
       return UnwindOp::kLoadWord;
-    case (36 << 2) | kUnwindModeProlog:  // stw
+    case UnwindCase(36, kUnwindModeProlog):  // stw
       return ra == 1 ? UnwindOp::kLoadWord : UnwindOp::kNone;
-    case (36 << 2) | kUnwindModeSaveHelper:
+    case UnwindCase(36, kUnwindModeSaveHelper):
       return ra == 12 || ra == 1 ? UnwindOp::kLoadWord : UnwindOp::kNone;
-    case (37 << 2) | kUnwindModeFindR12:  // stwu
-    case (37 << 2) | kUnwindModeProlog:
-    case (37 << 2) | kUnwindModeSaveHelper:
+    case UnwindCase(37, kUnwindModeFindR12):  // stwu
+    case UnwindCase(37, kUnwindModeProlog):
+    case UnwindCase(37, kUnwindModeSaveHelper):
       if (rs != 1 || ra != 1) {
         return UnwindOp::kNone;
       }
 
       return mode == kUnwindModeFindR12 ? UnwindOp::kFrameToR12
                                         : UnwindOp::kPopFrame;
-    case (50 << 2) | kUnwindModeForward:  // lfd
+    case UnwindCase(50, kUnwindModeForward):  // lfd
       return UnwindOp::kLoadFloat;
-    case (54 << 2) | kUnwindModeProlog:  // stfd
+    case UnwindCase(54, kUnwindModeProlog):  // stfd
       return ra == 1 ? UnwindOp::kLoadFloat : UnwindOp::kNone;
-    case (54 << 2) | kUnwindModeSaveHelper:
+    case UnwindCase(54, kUnwindModeSaveHelper):
       return ra == 12 || ra == 1 ? UnwindOp::kLoadFloat : UnwindOp::kNone;
-    case (62 << 2) | kUnwindModeProlog:  // std
+    case UnwindCase(62, kUnwindModeProlog):  // std
       return !(instruction & 3) && ra == 1 ? UnwindOp::kLoadDouble
                                            : UnwindOp::kNone;
-    case (62 << 2) | kUnwindModeSaveHelper:
+    case UnwindCase(62, kUnwindModeSaveHelper):
       return !(instruction & 3) && (ra == 12 || ra == 1) ? UnwindOp::kLoadDouble
                                                          : UnwindOp::kNone;
     default:
