@@ -507,6 +507,17 @@ bool EmulatorApp::OnInitialize() {
 
   config::SetupConfig(storage_root);
 
+  // Honor a storage_root set in the config file, which is read only now.
+  if (!cvars::storage_root.empty()) {
+    const std::filesystem::path config_storage_root =
+        std::filesystem::absolute(cvars::storage_root);
+
+    if (config_storage_root != storage_root) {
+      storage_root = config_storage_root;
+      XELOGI("Storage root from config: {}", storage_root);
+    }
+  }
+
 #if XE_PLATFORM_LINUX
   xe::ui::InstallDesktopEntry();
 #endif  // XE_PLATFORM_LINUX
