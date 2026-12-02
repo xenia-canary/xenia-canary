@@ -1517,6 +1517,7 @@ void Emulator::ShowCrashDialog(ui::CrashReport report) {
                         title_details.end());
   report.details.emplace_back("Xenia build", XE_BUILD_BRANCH
                               "@" XE_BUILD_COMMIT_SHORT " on " XE_BUILD_DATE);
+  report.details.emplace_back("Platform", xe::GetPlatformDescription());
 
   display_window_->app_context().CallInUIThreadSynchronous([this, &report]() {
     xe::ui::ShowCrashDialog(imgui_drawer_, std::move(report));

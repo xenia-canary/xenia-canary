@@ -11,6 +11,7 @@
 #define XENIA_BASE_SYSTEM_H_
 
 #include <filesystem>
+#include <string>
 #include <string_view>
 
 #include "xenia/base/platform.h"
@@ -34,6 +35,17 @@ void LaunchWebBrowser(const std::string_view url);
 void LaunchFileExplorer(const std::filesystem::path& path);
 
 bool SetProcessPriorityClass(const uint32_t priority_class);
+
+constexpr std::string_view kBuildArchitectureName =
+#if XE_ARCH_AMD64
+    "x64";
+#elif XE_ARCH_ARM64
+    "ARM64";
+#else
+    "unknown";
+#endif
+
+std::string GetPlatformDescription();
 
 // Determine if the Xbox Gamebar is enabled via the Windows registry
 bool IsUseNexusForGameBarEnabled();

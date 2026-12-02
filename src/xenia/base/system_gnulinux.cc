@@ -10,10 +10,13 @@
 #include <alloca.h>
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <sys/utsname.h>
 
 #include <cstring>
+#include <fstream>
 #include <string>
 
+#include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/assert.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/string.h"
@@ -95,6 +98,52 @@ void ShowSimpleMessageBox(SimpleMessageBoxType type, std::string_view message) {
     }
     dlclose(libsdl3);
   }
+}
+
+static std::string GetDistributionName() {
+  for (const char* path : {"/etc/os-release", "/usr/lib/os-release"}) {
+    std::ifstream file(path);
+    std::string line;
+
+    while (std::getline(file, line)) {
+      constexpr std::string_view kKey = "PRETTY_NAME=";
+
+      if (!line.starts_with(kKey)) {
+        continue;
+      }
+
+      std::string value = line.substr(kKey.size());
+
+      if (value.size() >= 2 &&
+          (value.front() == '"' || value.front() == '\'')) {
+        value = value.substr(1, value.size() - 2);
+      }
+
+      if (!value.empty()) {
+        return value;
+      }
+    }
+  }
+
+  return "Linux";
+}
+
+std::string GetPlatformDescription() {
+  std::string description = GetDistributionName();
+
+  utsname system_name;
+
+  if (uname(&system_name) == 0) {
+    description = fmt::format("{}, Linux {}", description, system_name.release);
+  }
+
+  const char* session_type = getenv("XDG_SESSION_TYPE");
+
+  if (session_type && *session_type) {
+    description = fmt::format("{}, {}", description, session_type);
+  }
+
+  return fmt::format("{}, {}", description, kBuildArchitectureName);
 }
 
 bool SetProcessPriorityClass(const uint32_t priority_class) { return true; }

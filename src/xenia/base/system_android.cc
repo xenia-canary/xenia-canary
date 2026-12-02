@@ -294,6 +294,10 @@ void ShowSimpleMessageBox(SimpleMessageBoxType type, std::string_view message) {
   // Java VM for the calling thread is needed.
 }
 
+std::string GetPlatformDescription() {
+  return std::string("Android, ") + std::string(kBuildArchitectureName);
+}
+
 bool SetProcessPriorityClass(const uint32_t priority_class) { return true; }
 
 bool IsUseNexusForGameBarEnabled() { return false; }

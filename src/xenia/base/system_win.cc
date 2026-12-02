@@ -8,9 +8,13 @@
  */
 
 #include <map>
+
+#include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/platform_win.h"
 #include "xenia/base/string.h"
 #include "xenia/base/system.h"
+
+#include <winternl.h>
 
 namespace xe {
 
@@ -54,6 +58,56 @@ static std::map<const uint32_t, DWORD> xeniaToWindowsPriorityClassMapping = {
     {1, ABOVE_NORMAL_PRIORITY_CLASS},
     {2, HIGH_PRIORITY_CLASS},
     {3, REALTIME_PRIORITY_CLASS}};
+
+std::string GetPlatformDescription() {
+  constexpr DWORD kWindows11BuildNumber = 22000;
+
+  HMODULE ntdll_module = GetModuleHandleW(L"ntdll.dll");
+
+  if (!ntdll_module) {
+    return fmt::format("Windows, {}", kBuildArchitectureName);
+  }
+
+  // Reports the actual version, unlike GetVersionEx, which depends on the
+  // manifest.
+  // clang-format off
+  NTSTATUS (NTAPI* rtl_get_version)(OUT PRTL_OSVERSIONINFOW VersionInformation);
+  // clang-format on
+  rtl_get_version = reinterpret_cast<decltype(rtl_get_version)>(
+      GetProcAddress(ntdll_module, "RtlGetVersion"));
+
+  RTL_OSVERSIONINFOW version_info = {};
+  version_info.dwOSVersionInfoSize = sizeof(version_info);
+
+  std::string description = "Windows";
+
+  if (rtl_get_version && rtl_get_version(&version_info) >= 0) {
+    std::string name;
+
+    if (version_info.dwMajorVersion == 10) {
+      name = version_info.dwBuildNumber >= kWindows11BuildNumber ? "Windows 11"
+                                                                 : "Windows 10";
+    } else {
+      name = "Windows";
+    }
+
+    description =
+        fmt::format("{} ({}.{}.{})", name, version_info.dwMajorVersion,
+                    version_info.dwMinorVersion, version_info.dwBuildNumber);
+  }
+
+  description = fmt::format("{}, {}", description, kBuildArchitectureName);
+
+  // The Windows build is also run on Linux and macOS through Wine and Proton.
+  const auto wine_get_version = reinterpret_cast<const char*(CDECL*)()>(
+      GetProcAddress(ntdll_module, "wine_get_version"));
+
+  if (wine_get_version) {
+    description = fmt::format("{}, Wine {}", description, wine_get_version());
+  }
+
+  return description;
+}
 
 bool SetProcessPriorityClass(const uint32_t priority_class) {
   if (!xeniaToWindowsPriorityClassMapping.count(priority_class)) {
