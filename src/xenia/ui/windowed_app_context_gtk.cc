@@ -54,6 +54,9 @@ void GTKWindowedAppContext::RunMainGTKLoop() {
   }
   assert_zero(gtk_main_level());
   gtk_main();
+
+  gtk_clipboard_store(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+
   // Something else - not QuitFromUIThread - might have done gtk_main_quit for
   // the outer loop. If it has exited for some reason, let the context know, so
   // pending function won't be added pointlessly.
