@@ -36,6 +36,9 @@ class UIInputFilter {
 
   // These must be called with the input system locked.
   void FilterState(uint32_t user_index, hid::X_INPUT_STATE* state);
+  // The same for the buttons of a wired raw report (hid/raw_report.h), which
+  // XamInputRawState returns.
+  void FilterRawReport(uint32_t user_index, hid::X_INPUT_RAW_STATE* report);
   bool ShouldDropKeystroke(hid::InputSystem* input_system,
                            const hid::X_INPUT_KEYSTROKE& keystroke);
 

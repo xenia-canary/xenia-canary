@@ -10,6 +10,7 @@
 #include "xenia/kernel/xam/ui_input_filter.h"
 
 #include "xenia/hid/input_system.h"
+#include "xenia/hid/raw_report.h"
 
 namespace xe {
 namespace kernel {
@@ -50,6 +51,14 @@ void UIInputFilter::FilterState(uint32_t user_index, X_INPUT_STATE* state) {
 
   held &= buttons;
   state->gamepad.buttons = static_cast<uint16_t>(buttons & ~held);
+}
+
+void UIInputFilter::FilterRawReport(uint32_t user_index,
+                                    hid::X_INPUT_RAW_STATE* report) {
+  X_INPUT_STATE state = {};
+  state.gamepad.buttons = hid::GetWiredRawReportButtons(*report);
+  FilterState(user_index, &state);
+  hid::SetWiredRawReportButtons(state.gamepad.buttons, report);
 }
 
 bool UIInputFilter::ShouldDropKeystroke(hid::InputSystem* input_system,
