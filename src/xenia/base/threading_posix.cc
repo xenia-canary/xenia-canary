@@ -147,6 +147,29 @@ void install_signal_handler(SignalType type) {
   }
 }
 
+// A thread holding a thread's state lock, its own or another's, must not stop
+// in its suspend signal handler (whoever resumes it may need that lock) or exit
+// from its terminate handler there. Hold one of these around every such lock,
+// taken first: those signals wait until the lock is released.
+class DeferSuspendAndTerminate {
+ public:
+  DeferSuspendAndTerminate() {
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, GetSystemSignal(SignalType::kThreadSuspend));
+    sigaddset(&signals, GetSystemSignal(SignalType::kThreadTerminate));
+    pthread_sigmask(SIG_BLOCK, &signals, &previous_);
+  }
+  ~DeferSuspendAndTerminate() {
+    pthread_sigmask(SIG_SETMASK, &previous_, nullptr);
+  }
+  DeferSuspendAndTerminate(const DeferSuspendAndTerminate&) = delete;
+  DeferSuspendAndTerminate& operator=(const DeferSuspendAndTerminate&) = delete;
+
+ private:
+  sigset_t previous_;
+};
+
 std::atomic<TerminationSafeCodeCheck> termination_safe_code_check = nullptr;
 
 void SetTerminationSafeCodeCheck(TerminationSafeCodeCheck check) {
@@ -258,6 +281,9 @@ void NanoSleepPrecise(int64_t ns) {
 
 // TODO(bwrsandman) Implement by allowing alert interrupts from IO operations
 bool RunPendingUserCallback();
+// Whether `thread` (a PosixCondition<Thread>) is the calling thread's. Not by
+// pthread id: an exited thread's id may already be the caller's.
+bool IsCallingThread(const void* thread);
 
 // Queued user callbacks run on the waiting thread itself, between slices of
 // an alertable wait, which then ends, like on Windows. Not from a signal
@@ -1086,6 +1112,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
   std::string name() const {
     WaitStarted();
     auto result = std::array<char, 17>{'\0'};
+    DeferSuspendAndTerminate defer_signals;
     std::unique_lock lock(state_mutex_);
     if (state_ != State::kUninitialized && state_ != State::kFinished) {
 #if XE_PLATFORM_ANDROID
@@ -1112,6 +1139,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
 
   void set_name(const std::string& name) const {
     WaitStarted();
+    DeferSuspendAndTerminate defer_signals;
     std::unique_lock<std::mutex> lock(state_mutex_);
     if (state_ != State::kUninitialized && state_ != State::kFinished) {
       pthread_setname_np(thread_, std::string(name).c_str());
@@ -1233,11 +1261,15 @@ class PosixCondition<Thread> final : public PosixConditionBase {
 
   void QueueUserCallback(std::function<void()> callback) {
     WaitStarted();
-    {
-      std::lock_guard lock(callback_mutex_);
-      user_callbacks_.push_back(std::move(callback));
-      callback_pending_ = true;
+    // Dropped for a thread that has exited, which would never run it.
+    DeferSuspendAndTerminate defer_signals;
+    std::lock_guard state_lock(state_mutex_);
+    if (state_ == State::kFinished) {
+      return;
     }
+    std::lock_guard lock(callback_mutex_);
+    user_callbacks_.push_back(std::move(callback));
+    callback_pending_ = true;
     // No signal: an alertable wait runs it at the end of its current slice.
   }
 
@@ -1249,6 +1281,8 @@ class PosixCondition<Thread> final : public PosixConditionBase {
     while (true) {
       std::function<void()> callback;
       {
+        // QueueUserCallback takes this lock under the state lock.
+        DeferSuspendAndTerminate defer_signals;
         std::lock_guard lock(callback_mutex_);
         if (user_callbacks_.empty()) {
           callback_pending_ = false;
@@ -1276,6 +1310,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
       *out_previous_suspend_count = 0;
     }
     WaitStarted();
+    DeferSuspendAndTerminate defer_signals;
     std::unique_lock lock(state_mutex_);
     // Check if thread has any suspend count (Windows allows resume even if
     // running)
@@ -1304,43 +1339,46 @@ class PosixCondition<Thread> final : public PosixConditionBase {
     }
     WaitStarted();
 
-    // Check if we're trying to suspend ourselves
-    bool is_current_thread = pthread_self() == thread_;
-    bool already_suspended = false;
-
     {
+      DeferSuspendAndTerminate defer_signals;
       std::unique_lock lock(state_mutex_);
+      // An exited thread can't be suspended, and stays marked as exited:
+      // Terminate, QueueUserCallback and the signal below rely on it.
+      if (state_ == State::kFinished) {
+        return false;
+      }
       if (out_previous_suspend_count) {
         *out_previous_suspend_count = suspend_count_;
       }
-      already_suspended = (state_ == State::kSuspended);
+      const bool already_suspended = state_ == State::kSuspended;
       state_ = State::kSuspended;
       ++suspend_count_;
+
+      // If already suspended, just increment the count — don't send another
+      // signal. A second pthread_kill while the thread is in sem_wait would
+      // nest signal handlers and create multiple outstanding sem_waits, but
+      // Resume only posts once when count reaches 0.
+      if (already_suspended) {
+        return true;
+      }
+
+      if (!IsCallingThread(this)) {
+        // Sent under the state lock, as in Terminate: the thread can't exit
+        // (and be joined) meanwhile.
+        return pthread_kill(thread_,
+                            GetSystemSignal(SignalType::kThreadSuspend)) == 0;
+      }
     }
 
-    // If already suspended, just increment the count — don't send another
-    // signal. A second pthread_kill while the thread is in sem_wait would
-    // nest signal handlers and create multiple outstanding sem_waits, but
-    // Resume only posts once when count reaches 0.
-    if (already_suspended) {
-      return true;
-    }
-
-    if (is_current_thread) {
-      // Self-suspension: Instead of sending a signal, directly park. This
-      // avoids the signal handler complexity for the self-suspend case. The
-      // caller may hold host locks, so it doesn't exit from here.
-      ParkSuspended(false);
-      return true;
-    }
-
-    int result =
-        pthread_kill(thread_, GetSystemSignal(SignalType::kThreadSuspend));
-    return result == 0;
+    // Self-suspension: Instead of sending a signal, directly park. This
+    // avoids the signal handler complexity for the self-suspend case. The
+    // caller may hold host locks, so it doesn't exit from here.
+    ParkSuspended(false);
+    return true;
   }
 
   void Terminate(int exit_code) {
-    if (pthread_self() == thread_) {
+    if (IsCallingThread(this)) {
       pending_exit_code_ = exit_code;
       ExitCurrentThread();
     }
@@ -1348,6 +1386,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
     WaitStarted();
     // Held until the signal is sent: the thread marks itself finished under it
     // as it exits, so it can't have exited (and been joined) meanwhile.
+    DeferSuspendAndTerminate defer_signals;
     std::unique_lock lock(state_mutex_);
 
     if (state_ == State::kFinished) {
@@ -1404,6 +1443,9 @@ class PosixCondition<Thread> final : public PosixConditionBase {
     waiting_on_ = nullptr;
   }
 
+  // Set first thing in OnExit, on the thread itself.
+  bool exit_notified() const { return exit_notified_.load(); }
+
   // Called on the thread itself as it exits, by returning or unwinding.
   void OnExit() {
     if (exit_notified_.exchange(true)) {
@@ -1411,6 +1453,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
     }
 
     {
+      DeferSuspendAndTerminate defer_signals;
       std::unique_lock lock(state_mutex_);
       state_ = State::kFinished;
     }
@@ -1427,6 +1470,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
   }
 
   void WaitStarted() const {
+    DeferSuspendAndTerminate defer_signals;
     std::unique_lock lock(state_mutex_);
     state_signal_.wait(lock,
                        [this] { return state_ != State::kUninitialized; });
@@ -1477,6 +1521,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
 
     while (!parked_.load(std::memory_order_acquire)) {
       {
+        DeferSuspendAndTerminate defer_signals;
         std::unique_lock lock(state_mutex_);
 
         if (state_ == State::kFinished) {
@@ -1885,6 +1930,10 @@ bool RunPendingUserCallback() {
   return current_thread_ && current_thread_->RunPendingUserCallback();
 }
 
+bool IsCallingThread(const void* thread) {
+  return current_thread_ && &current_thread_->condition() == thread;
+}
+
 void* PosixCondition<Thread>::ThreadStartRoutine(void* parameter) {
   threading::set_name("");
 
@@ -2060,6 +2109,12 @@ static void signal_handler(int signal, siginfo_t* info, void* context) {
       }
 
       auto& condition = current_thread_->condition();
+      // An exiting thread doesn't stop: it is about to be marked finished,
+      // and nothing resumes a finished thread. (OnExit defers this signal
+      // until it has done so.)
+      if (condition.exit_notified()) {
+        return;
+      }
       // Terminate wakes the thread only if it can exit where it is suspended.
       condition.ParkSuspended(
           condition.IsSafeToExitAt(GetInterruptedPc(context)));

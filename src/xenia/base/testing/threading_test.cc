@@ -30,6 +30,15 @@ using namespace std::chrono_literals;
 // callbacks and std::thread bodies records failures in atomics, and the main
 // thread asserts on them after joining or waiting.
 
+// Waits up to 5 s for `thread` to end. A thread that doesn't is stuck for good
+// (a deadlock), and destroying it would hang the test run, so this aborts.
+static void RequireThreadEnds(Thread* thread, const char* what) {
+  if (Wait(thread, false, 5s) != WaitResult::kSuccess) {
+    std::fprintf(stderr, "FATAL: %s: the thread is stuck\n", what);
+    std::abort();
+  }
+}
+
 // Helpers to wait on a predicate which do not depend on complex sync primitives
 template <class Clock, class Duration, class Predicate>
 bool spin_wait_until(
@@ -1121,6 +1130,123 @@ TEST_CASE("Test Suspending Thread", "[thread]") {
   REQUIRE(result == threading::WaitResult::kSuccess);
 }
 
+// Once a thread has exited (and been joined by the wait), it can't be
+// suspended, and nothing signals it: its id may already belong to another
+// thread.
+TEST_CASE("Test Suspending and Terminating an Exited Thread", "[thread]") {
+  Thread::CreationParameters params = {};
+  auto exited = Thread::Create(params, [] {});
+  REQUIRE(Wait(exited.get(), false, 1s) == WaitResult::kSuccess);
+
+  uint32_t suspend_count = 0xFFFFFFFF;
+  REQUIRE_FALSE(exited->Suspend(&suspend_count));
+  REQUIRE(suspend_count == 0);
+  // The failed suspend left no count behind. (Whether resuming an exited
+  // thread succeeds differs: ResumeThread does, with nothing to resume.)
+  suspend_count = 0xFFFFFFFF;
+  exited->Resume(&suspend_count);
+  REQUIRE(suspend_count == 0);
+
+  // A new thread often gets the exited one's pthread id. Terminating the
+  // exited thread from it must not end it.
+  std::atomic<bool> started = false;
+  std::atomic<bool> survived_terminate = false;
+  auto reused = Thread::Create(params, [&] {
+    started = true;
+    exited->Terminate(0);
+    survived_terminate = true;
+  });
+  REQUIRE(spin_wait_for(1s, [&] { return started.load(); }));
+  const bool same_id = reused->native_handle() == exited->native_handle();
+  RequireThreadEnds(reused.get(), "a thread with an exited thread's id");
+  if (same_id) {
+    REQUIRE(survived_terminate);
+  } else {
+    WARN("The new thread got another id: only the suspend part was tested.");
+  }
+}
+
+// One thread keeps resuming another while a third suspends and resumes both,
+// as pausing the emulator does. If the first stopped while holding the second
+// thread's lock (inside Resume), suspending the second would wait for it
+// forever. A stress test: without the fix it hangs within a few rounds.
+TEST_CASE("Test Suspending a Thread That Holds Another Thread's Lock",
+          "[thread]") {
+  std::atomic<bool> stop = false;
+  auto target = Thread::Create({}, [&] {
+    while (!stop) {
+      Sleep(1ms);
+    }
+  });
+  std::atomic<uint64_t> resume_calls = 0;
+  auto resumer = Thread::Create({}, [&] {
+    while (!stop) {
+      target->Resume();
+      ++resume_calls;
+    }
+  });
+  std::atomic<uint32_t> rounds = 0;
+  auto pauser = Thread::Create({}, [&] {
+    for (; rounds < 500; ++rounds) {
+      // Only once the resumer is back in its loop: suspended again before it
+      // had woken, it would stay stopped, and the round would test nothing.
+      const uint64_t seen = resume_calls;
+      while (resume_calls == seen) {
+        MaybeYield();
+      }
+      resumer->Suspend();
+      // The suspend signal arrives asynchronously: give it time to land, or
+      // it arrives after the resume below and nothing stops.
+      const auto until =
+          std::chrono::steady_clock::now() + std::chrono::microseconds(200);
+      while (std::chrono::steady_clock::now() < until) {
+      }
+      target->Suspend();
+      target->Resume();
+      resumer->Resume();
+    }
+  });
+  RequireThreadEnds(pauser.get(), "suspending while a lock is held");
+  stop = true;
+  RequireThreadEnds(resumer.get(), "the resuming thread");
+  RequireThreadEnds(target.get(), "the resumed thread");
+  REQUIRE(rounds == 500);
+}
+
+// A thread suspended just as it exits, then resumed, still ends. (It must not
+// stop once it is about to be marked finished: nothing would resume it.)
+// Each round releases the thread to exit and suspends it at once, the
+// thread's exit delayed by 0-5 us so that across the rounds the suspend
+// lands on every part of its exit; the suspension is held for 100 us so the
+// signal arrives before the resume.
+TEST_CASE("Test Suspending and Resuming a Thread As It Exits", "[thread]") {
+  auto spin = [](std::chrono::nanoseconds duration) {
+    const auto end = std::chrono::steady_clock::now() + duration;
+    while (std::chrono::steady_clock::now() < end) {
+    }
+  };
+  for (int i = 0; i < 1000; ++i) {
+    std::atomic<bool> ready(false);
+    std::atomic<bool> go(false);
+    const auto exit_delay = std::chrono::nanoseconds((i % 50) * 100);
+    auto thread = Thread::Create({}, [&] {
+      ready = true;
+      while (!go) {
+      }
+      spin(exit_delay);
+    });
+    while (!ready) {
+      MaybeYield();
+    }
+    go = true;
+    if (thread->Suspend()) {
+      spin(100us);
+      thread->Resume();
+    }
+    RequireThreadEnds(thread.get(), "a thread suspended as it exits");
+  }
+}
+
 TEST_CASE("Test Resuming Thread Created Suspended", "[thread]") {
   // Resume straight after creation, racing the new thread's startup, from
   // more threads than there are cores so the startup gets preempted.
@@ -1258,15 +1384,6 @@ TEST_CASE("Test Thread QueueUserCallback", "[thread]") {
 
   // TODO(bwrsandman): Test alertable wait returning kUserCallback by using IO
   // callbacks.
-}
-
-// Waits up to 5 s for `thread` to end. A thread that doesn't is stuck for good
-// (a deadlock), and destroying it would hang the test run, so this aborts.
-static void RequireThreadEnds(Thread* thread, const char* what) {
-  if (Wait(thread, false, 5s) != WaitResult::kSuccess) {
-    std::fprintf(stderr, "FATAL: %s: the thread is stuck\n", what);
-    std::abort();
-  }
 }
 
 // Callbacks queued while the thread isn't alertable all run at its next
