@@ -15,9 +15,11 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "third_party/catch/include/catch.hpp"
 #include "third_party/fmt/include/fmt/format.h"
@@ -25,9 +27,9 @@
 #include "xenia/hid/input_driver.h"
 #include "xenia/hid/input_system.h"
 #include "xenia/kernel/testing/kernel_state_test.h"
-#include "xenia/kernel/xam/ui_input_filter.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_ordinals.h"
+#include "xenia/kernel/xam/xam_state.h"
 
 namespace xe {
 namespace kernel {
@@ -64,6 +66,11 @@ class FakeInputDriver final : public hid::InputDriver {
   }
   // GetState fails with `error` for this user (0 = no injected error).
   void SetError(uint32_t user, X_RESULT error) { slots_[user].error = error; }
+  // `hook` runs once, inside the next read of a connected slot (made with the
+  // input system locked).
+  void DuringNextRead(std::function<void()> hook) {
+    during_next_read_ = std::move(hook);
+  }
 
   X_STATUS Setup() override { return X_STATUS_SUCCESS; }
   X_RESULT GetCapabilities(uint32_t user, uint32_t flags,
@@ -84,6 +91,11 @@ class FakeInputDriver final : public hid::InputDriver {
     }
     if (!IsConnected(user)) {
       return X_ERROR_DEVICE_NOT_CONNECTED;
+    }
+    if (during_next_read_) {
+      std::function<void()> hook = std::move(during_next_read_);
+      during_next_read_ = nullptr;
+      hook();
     }
     Slot& slot = slots_[user];
     if (slot.changed) {
@@ -117,6 +129,7 @@ class FakeInputDriver final : public hid::InputDriver {
     return user < slots_.size() && slots_[user].connected;
   }
   std::array<Slot, 4> slots_;
+  std::function<void()> during_next_read_;
 };
 
 // Constructed before KernelStateTest, which takes a pointer to it, and
@@ -196,6 +209,7 @@ class XamInputRawStateTest : public TestInputSystem, public KernelStateTest {
 
   FakeInputDriver* driver_ = nullptr;
   FakeInputDriver* second_driver_ = nullptr;
+  xam::XamState* xam_state_ = nullptr;
 
  private:
   cpu::ThreadState thread_;
@@ -411,68 +425,94 @@ TEST_CASE_METHOD(XamInputRawStateTest, "RawStateShortCapacityIsRejected",
                                            packet)));
 }
 
+// While XAM UI is open the title sees an idle device, as from
+// XamInputGetState: every payload byte zero, packet 0. The slot is still
+// read, so an empty one is still not connected.
+TEST_CASE_METHOD(XamInputRawStateTest, "RawStateIsIdleWhileXamUIIsOpen",
+                 "[kernel][xam][input]") {
+  xam_state_ = CreateXamUIState();
+  X_INPUT_GAMEPAD pad = KeyboardPad(0x80);
+  pad.buttons = hid::X_INPUT_GAMEPAD_START;
+  driver_->Connect(1, hid::XINPUT_DEVSUBTYPE_KEYBOARD_INSTRUMENT, pad);
+  xam_state_->SetUIActive(true);
+  FillRaw(0x88);
+
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
+  CHECK(Hex(RawBytes()) == Hex(WiredReport({}, 0)));
+  CHECK(ReadRaw(3) == kNotConnected);
+}
+
 // XAM's UI input filter (ui_input_filter.h) hides the buttons held when XAM
 // UI closed until they are released. The raw report carries the same buttons,
 // so a title that reads them there (45410914 does for keyboard instruments)
-// must not see them either. XamInputRawState applies the filter through
-// FilterRawReport; a test KernelState has no XamState, so this drives a
-// UIInputFilter of its own over the same input system.
+// must not see them either.
 TEST_CASE_METHOD(XamInputRawStateTest,
                  "RawStateHidesButtonsHeldWhenTheUIClosed",
                  "[kernel][xam][input]") {
+  xam_state_ = CreateXamUIState();
   // START closed the dialog. Its bit is in the low byte of the buttons word
   // and B's in the high byte, so a swapped byte order shows.
   X_INPUT_GAMEPAD pad = KeyboardPad(0x80);
   pad.buttons = hid::X_INPUT_GAMEPAD_START;
   driver_->Connect(1, hid::XINPUT_DEVSUBTYPE_KEYBOARD_INSTRUMENT, pad);
-
-  xam::UIInputFilter filter;
-  filter.OnUIClosed(&input_system);
-
-  auto read_filtered = [&]() {
-    X_INPUT_RAW_STATE report = {};
-    auto lock = input_system.lock();
-    REQUIRE(input_system.GetRawState(1, hid::X_INPUT_FLAG_GAMEPAD, &report) ==
-            X_ERROR_SUCCESS);
-    filter.FilterRawReport(1, &report);
-    std::array<uint8_t, 0x28> bytes;
-    std::memcpy(bytes.data(), &report, bytes.size());
-    return bytes;
-  };
+  xam_state_->SetUIActive(true);
+  xam_state_->SetUIActive(false);
 
   // START still held: hidden. The keys (LT bit 7), the other axes and the
   // packet number (Connect's 0x1233, advanced once by the read at close) are
   // not buttons and stay as they are.
-  const auto expected = WiredReport(
-      {0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x7F},
-      0x1234);
-  CHECK(Hex(read_filtered()) == Hex(expected));
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
+  CHECK(Hex(RawBytes()) == Hex(WiredReport({0x00, 0x00, 0x80, 0x00, 0x00, 0x00,
+                                            0xFF, 0xFF, 0x00, 0x00, 0x00, 0x7F},
+                                           0x1234)));
 
   // B pressed while START is held: B shows (0x2000, wire order 00 20), START
   // does not.
   pad.buttons = hid::X_INPUT_GAMEPAD_B | hid::X_INPUT_GAMEPAD_START;
   driver_->SetPad(1, pad);
-  auto bytes = read_filtered();
-  CHECK(bytes[2] == 0x00);
-  CHECK(bytes[3] == 0x20);
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
+  CHECK(raw()->data[2] == 0x00);
+  CHECK(raw()->data[3] == 0x20);
 
   // B released, START still held: nothing shows.
   pad.buttons = hid::X_INPUT_GAMEPAD_START;
   driver_->SetPad(1, pad);
-  bytes = read_filtered();
-  CHECK(bytes[2] == 0x00);
-  CHECK(bytes[3] == 0x00);
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
+  CHECK(raw()->data[2] == 0x00);
+  CHECK(raw()->data[3] == 0x00);
 
   // START released, then pressed again: a new press shows (0x0010, wire
   // order 10 00).
   pad.buttons = 0;
   driver_->SetPad(1, pad);
-  read_filtered();
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
   pad.buttons = hid::X_INPUT_GAMEPAD_START;
   driver_->SetPad(1, pad);
-  bytes = read_filtered();
-  CHECK(bytes[2] == 0x10);
-  CHECK(bytes[3] == 0x00);
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
+  CHECK(raw()->data[2] == 0x10);
+  CHECK(raw()->data[3] == 0x00);
+}
+
+// Whether XAM UI hides the device is decided before the device is read, under
+// the input lock, as in XamInputGetState: a dialog closing during the read
+// (which takes that lock to capture the buttons held) then can't make it
+// return the buttons that closed it. Shown with the UI opening during the
+// read, which doesn't take the lock: the read that began with the UI closed
+// returns the live report, and the next one is idle.
+TEST_CASE_METHOD(XamInputRawStateTest, "RawStateDecidesUIHidingBeforeTheRead",
+                 "[kernel][xam][input]") {
+  xam_state_ = CreateXamUIState();
+  X_INPUT_GAMEPAD pad = KeyboardPad(0x80);
+  pad.buttons = hid::X_INPUT_GAMEPAD_START;
+  driver_->Connect(1, hid::XINPUT_DEVSUBTYPE_KEYBOARD_INSTRUMENT, pad);
+  driver_->DuringNextRead([&]() { xam_state_->SetUIActive(true); });
+
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
+  CHECK(Hex(RawBytes()) == Hex(WiredReport({0x10, 0x00, 0x80, 0x00, 0x00, 0x00,
+                                            0xFF, 0xFF, 0x00, 0x00, 0x00, 0x7F},
+                                           0x1234)));
+  REQUIRE(ReadRaw(1) == X_ERROR_SUCCESS);
+  CHECK(Hex(RawBytes()) == Hex(WiredReport({}, 0)));
 }
 
 }  // namespace test
