@@ -39,6 +39,10 @@ namespace xe {
 namespace kernel {
 namespace xam {
 
+// Set on the first character of a file name when a user lists common content,
+// which is stored under a XUID of 0.
+constexpr uint8_t kCommonContentMark = 0x80;
+
 static X_RESULT ReadContentData(lpvoid_t content_data_ptr,
                                 uint32_t content_data_size,
                                 XCONTENT_DATA_INTERNAL& result) {
@@ -53,6 +57,18 @@ static X_RESULT ReadContentData(lpvoid_t content_data_ptr,
     return X_ERROR_INVALID_PARAMETER;
   }
   return X_ERROR_SUCCESS;
+}
+
+// Removes the mark from common content. Returns the XUID it is stored under.
+static uint64_t ResolveContentXuid(const uint64_t xuid,
+                                   XCONTENT_DATA& content_data) {
+  if (!(content_data.file_name_raw[0] & kCommonContentMark)) {
+    return xuid;
+  }
+
+  content_data.file_name_raw[0] &= ~kCommonContentMark;
+
+  return 0;
 }
 
 dword_result_t XamContentGetLicenseMask_entry(lpdword_t mask_ptr,
@@ -119,6 +135,8 @@ dword_result_t xeXamContentResolve(
         xuid = profile->xuid();
       }
     }
+
+    xuid = ResolveContentXuid(xuid, content_data);
 
     std::string path;
     if (content_data.device_id == static_cast<uint32_t>(DummyDeviceId::HDD)) {
@@ -237,16 +255,24 @@ dword_result_t XamContentCreateEnumeratorInternal_entry(
       xuids_to_enumerate.push_back(xuid);
     }
 
-    if (!xuid || !(content_flags & XContentFlag::kExcludeCommon)) {
+    // Listing all profiles already includes common content.
+    if (!xuid || !(content_flags & (XContentFlag::kExcludeCommon |
+                                    XContentFlag::kEnumerateAllProfiles))) {
       xuids_to_enumerate.push_back(0);  // Common content
     }
 
-    for (const auto& xuid : xuids_to_enumerate) {
+    for (const auto& content_xuid : xuids_to_enumerate) {
       auto user_enumerated_data =
           kernel_state()->content_manager()->ListContent(
-              static_cast<uint32_t>(DummyDeviceId::HDD), xuid, title,
+              static_cast<uint32_t>(DummyDeviceId::HDD), content_xuid, title,
               static_cast<XContentType>(content_type.value()),
               static_cast<XContentFlag>(content_flags.value()));
+
+      if (xuid && !content_xuid) {
+        for (auto& content_data : user_enumerated_data) {
+          content_data.file_name_raw[0] |= kCommonContentMark;
+        }
+      }
 
       enumerated_content.insert(enumerated_content.end(),
                                 user_enumerated_data.cbegin(),
@@ -269,8 +295,11 @@ dword_result_t XamContentCreateEnumeratorInternal_entry(
                               disc_enumerated_data.cend());
   }
 
-  for (const auto& content_data : enumerated_content) {
+  for (auto& content_data : enumerated_content) {
     e->AppendItem(content_data);
+
+    // The mark isn't valid UTF-8, so remove it before logging.
+    ResolveContentXuid(0, content_data);
     XELOGI("{}: Adding: {} (Filename: {}) to enumerator result", __func__,
            xe::to_utf8(content_data.display_name()), content_data.file_name());
   }
@@ -334,6 +363,8 @@ dword_result_t xeXamContentCreate(dword_t user_index, lpstring_t root_name,
   if (result != X_ERROR_SUCCESS) {
     return result;
   };
+
+  xuid = ResolveContentXuid(xuid, content_data);
 
   // Check if we have something under provided symlink.
   std::string symlink_path = root_name.value();
@@ -568,34 +599,35 @@ dword_result_t XamContentGetCreator_entry(
     return X_ERROR_INVALID_PARAMETER;
   }
 
-  const auto& user = kernel_state()->xam_state()->GetUserProfile(user_index);
+  uint64_t xuid = 0;
+  if (user_index < XUserMaxUserCount) {
+    const auto& user = kernel_state()->xam_state()->GetUserProfile(user_index);
 
-  if (!user) {
-    return X_ERROR_NO_SUCH_USER;
+    if (!user) {
+      return X_ERROR_NO_SUCH_USER;
+    }
+
+    xuid = user->xuid();
   }
 
   XCONTENT_DATA_AGGREGATE content_data = *content_data_ptr.as<XCONTENT_DATA*>();
+  const uint64_t content_xuid = ResolveContentXuid(xuid, content_data);
 
-  auto run = [content_data, xuid = user->xuid(), user_index, is_creator_ptr,
+  auto run = [content_data, xuid, content_xuid, is_creator_ptr,
               creator_xuid_ptr, overlapped_ptr](uint32_t& extended_error,
                                                 uint32_t& length) -> X_RESULT {
     X_RESULT result = X_ERROR_SUCCESS;
 
-    bool content_exists =
-        kernel_state()->content_manager()->ContentExists(xuid, content_data);
+    bool content_exists = kernel_state()->content_manager()->ContentExists(
+        content_xuid, content_data);
 
     if (content_exists) {
       if (content_data.content_type == XContentType::kSavedGame) {
-        // User always creates saves.
-        *is_creator_ptr = 1;
+        // Users create their own saves. Common saves have no creator.
+        *is_creator_ptr = content_xuid == xuid;
+
         if (creator_xuid_ptr) {
-          if (kernel_state()->xam_state()->IsUserSignedIn(user_index)) {
-            const auto& user_profile =
-                kernel_state()->xam_state()->GetUserProfile(user_index);
-            *creator_xuid_ptr = user_profile->xuid();
-          } else {
-            result = X_ERROR_NO_SUCH_USER;
-          }
+          *creator_xuid_ptr = content_xuid;
         }
       } else {
         *is_creator_ptr = 0;
@@ -639,11 +671,12 @@ dword_result_t XamContentGetThumbnail_entry(
   assert_not_null(buffer_size_ptr);
   uint32_t buffer_size = *buffer_size_ptr;
   XCONTENT_DATA_INTERNAL content_data = *content_data_ptr.as<XCONTENT_DATA*>();
+  const uint64_t xuid = ResolveContentXuid(user->xuid(), content_data);
 
   // Get thumbnail (if it exists).
   std::vector<uint8_t> buffer;
   auto result = kernel_state()->content_manager()->GetContentThumbnail(
-      user->xuid(), content_data, buffer);
+      xuid, content_data, buffer);
 
   *buffer_size_ptr = static_cast<uint32_t>(buffer.size());
 
@@ -695,11 +728,13 @@ dword_result_t xeXamContentSetThumbnail(
     content_data.title_id = kernel_state()->title_id();
   }
 
+  const uint64_t xuid = ResolveContentXuid(user->xuid(), content_data);
+
   // Buffer is PNG data.
   auto buffer = std::vector<uint8_t>((uint8_t*)buffer_ptr,
                                      (uint8_t*)buffer_ptr + buffer_size);
   result = kernel_state()->content_manager()->SetContentThumbnail(
-      user->xuid(), content_data, std::move(buffer));
+      xuid, content_data, std::move(buffer));
 
   if (overlapped_ptr) {
     kernel_state()->CompleteOverlappedImmediate(overlapped_ptr, result);
@@ -747,6 +782,8 @@ dword_result_t xeXamContentDelete(dword_t user_index, lpvoid_t content_data_ptr,
 
     xuid = user->xuid();
   }
+
+  xuid = ResolveContentXuid(xuid, content_data);
 
   result = kernel_state()->content_manager()->DeleteContent(xuid, content_data);
 
