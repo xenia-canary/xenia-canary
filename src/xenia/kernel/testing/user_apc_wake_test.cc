@@ -207,21 +207,21 @@ GuestWait GuestAlertableWait(cpu::ppc::PPCContext* ctx, int ms) {
 
 }  // namespace
 
-// One thread in a 2 s alertable wait; another queues it a user APC through
-// the export 100 ms in. Without the wake the wait runs out (and the APC is
-// delivered only at the thread's next alertable wait).
+// One thread in a 5 s alertable wait; another queues it a user APC through
+// the export 100 ms in. Without the wake the wait runs out with
+// STATUS_SUCCESS (and the APC is delivered only at the thread's next
+// alertable wait). This can still pass without the wake if the waiter is
+// held up for 100 ms before KeDelayExecutionThread checks for APCs already
+// queued: that check then delivers it. The next case can't.
 TEST_CASE_METHOD(UserApcWakeTest,
                  "a queued user APC ends the target's alertable wait",
                  "[kernel][apc]") {
-  std::atomic<int64_t> waited_ms{-1};
   std::atomic<uint32_t> wait_status{0xFFFFFFFF};
   std::atomic<uint32_t> delivered{0xFFFFFFFF};
   std::atomic<uint32_t> inserted{0};
   {
     GuestThread waiter(kernel_state(), [&](cpu::ppc::PPCContext* ctx) {
-      const GuestWait wait = GuestAlertableWait(ctx, 2000);
-      wait_status = wait.status;
-      waited_ms = wait.ms;
+      wait_status = GuestAlertableWait(ctx, 5000).status;
       delivered = Delivered();
     });
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -231,16 +231,48 @@ TEST_CASE_METHOD(UserApcWakeTest,
     });
   }
   REQUIRE(inserted.load() == 1);
-  // Woken 100 ms into its 2 s wait, with the APC delivered there. The lower
-  // bound shows the APC was queued while the thread slept: one queued before
-  // the wait began is delivered as the wait starts, wake or no wake.
+  // Woken, with the APC delivered there. No timing is checked: a loaded
+  // machine can delay either thread.
   CHECK(wait_status.load() == X_STATUS_USER_APC);
-  CHECK(waited_ms.load() >= 50);
-  CHECK(waited_ms.load() < 1000);
   CHECK(delivered.load() == 1);
   CHECK(Record(0x00) == 0x1234);
   CHECK(Record(0x04) == 0xABCD);
   CHECK(Record(0x08) == 0xEF01);
+}
+
+// Here the waiter waits in XThread::Delay, the host alertable wait behind
+// KeDelayExecutionThread's check for APCs already queued, and delivers as
+// KeDelayExecutionThread does. Without the wake that wait runs out with
+// STATUS_SUCCESS however early or late the APC is queued; with it, it ends
+// with STATUS_USER_APC unless the APC comes after the 5 s have run out.
+TEST_CASE_METHOD(UserApcWakeTest,
+                 "a queued user APC ends the host alertable wait, whenever "
+                 "it is queued",
+                 "[kernel][apc]") {
+  std::atomic<uint32_t> wait_status{0xFFFFFFFF};
+  std::atomic<uint32_t> delivered{0xFFFFFFFF};
+  std::atomic<uint32_t> inserted{0};
+  {
+    GuestThread waiter(kernel_state(), [&](cpu::ppc::PPCContext* ctx) {
+      const uint64_t interval = static_cast<uint64_t>(-5000ll * 10'000);
+      const uint32_t status = XThread::GetCurrentThread()->Delay(
+          /*processor_mode=*/1, /*alertable=*/1, interval);
+      wait_status = status;
+      if (status == X_STATUS_USER_APC) {
+        xboxkrnl::xeProcessUserApcs(ctx);
+      }
+      delivered = Delivered();
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const uint32_t target = waiter.kthread();
+    GuestThread inserter(kernel_state(), [&](cpu::ppc::PPCContext* ctx) {
+      inserted = GuestInsert(ctx, target);
+    });
+  }
+  REQUIRE(inserted.load() == 1);
+  CHECK(wait_status.load() == X_STATUS_USER_APC);
+  CHECK(delivered.load() == 1);
+  CHECK(Record(0x00) == 0x1234);
 }
 
 // The current thread is not woken: its next alertable wait delivers the APC
