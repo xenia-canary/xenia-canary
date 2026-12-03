@@ -581,10 +581,24 @@ dword_result_t XamContentGetCreator_entry(
                                                 uint32_t& length) -> X_RESULT {
     X_RESULT result = X_ERROR_SUCCESS;
 
-    bool content_exists =
-        kernel_state()->content_manager()->ContentExists(xuid, content_data);
+    auto content_manager = kernel_state()->content_manager();
+    bool content_exists = content_manager->ContentExists(xuid, content_data);
 
-    if (content_exists) {
+    // Saves created without a user (XUSER_INDEX_NONE) are common content.
+    // They are enumerated alongside the user's own saves, so they must be
+    // found here too. They have no creator, and any user may write them.
+    // 58410A23 - Keeps its high scores in a common save. While this returned
+    // X_ERROR_PATH_NOT_FOUND for it, the title re-enumerated its saves
+    // forever after a table. With is_creator 0 it refused to write the save
+    // ("Access denied"). With 1 it saves and continues.
+    if (!content_exists &&
+        content_data.content_type == XContentType::kSavedGame &&
+        content_manager->ContentExists(0, content_data)) {
+      *is_creator_ptr = 1;
+      if (creator_xuid_ptr) {
+        *creator_xuid_ptr = 0;
+      }
+    } else if (content_exists) {
       if (content_data.content_type == XContentType::kSavedGame) {
         // User always creates saves.
         *is_creator_ptr = 1;
