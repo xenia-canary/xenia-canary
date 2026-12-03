@@ -13,13 +13,6 @@
 // (KeDelayExecutionThread(UserMode, Alertable), which is what SleepEx(..,
 // TRUE) calls); the queued APC's routines are small PPC routines run through
 // the JIT.
-//
-// Windows only: POSIX AlertableSleep is a plain sleep (threading_posix.cc),
-// so nothing there ends a waiter's sleep early.
-
-#include "xenia/base/platform.h"
-
-#if XE_PLATFORM_WIN32
 
 #include <atomic>
 #include <chrono>
@@ -262,5 +255,3 @@ TEST_CASE_METHOD(UserApcWakeTest,
 }  // namespace test
 }  // namespace kernel
 }  // namespace xe
-
-#endif  // XE_PLATFORM_WIN32
