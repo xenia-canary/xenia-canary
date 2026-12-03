@@ -31,6 +31,7 @@
 #include <climits>
 #include <cstddef>
 #include <ctime>
+#include <deque>
 #include <optional>
 
 #include "logging.h"
@@ -101,7 +102,6 @@ timespec DurationToTimeSpec(std::chrono::duration<_Rep, _Period> duration) {
 // lldb tip, for SIG = SIGRTMIN + SignalType : process handle SIG -s false
 enum class SignalType {
   kThreadSuspend,
-  kThreadUserCallback,
   // Interrupts a thread whose termination was requested, so it exits if it
   // was stopped at a safe point. Not using pthread_cancel, as asynchronous
   // cancellation unwinding through a noexcept frame aborts the process.
@@ -257,13 +257,11 @@ void NanoSleepPrecise(int64_t ns) {
 }
 
 // TODO(bwrsandman) Implement by allowing alert interrupts from IO operations
-thread_local bool alertable_state_ = false;
-thread_local bool user_callback_ran_ = false;
-
 bool RunPendingUserCallback();
 
-// A signal handler can't wake a condition wait, so an alertable wait waits in
-// slices and ends once a user callback has run, like on Windows.
+// Queued user callbacks run on the waiting thread itself, between slices of
+// an alertable wait, which then ends, like on Windows. Not from a signal
+// handler: callbacks, and freeing them, may take locks or allocate.
 constexpr std::chrono::milliseconds kAlertableWaitSlice{5};
 
 template <typename WaitFunction>
@@ -276,9 +274,6 @@ std::pair<WaitResult, size_t> AlertableWait(std::chrono::milliseconds timeout,
   const bool infinite = timeout == std::chrono::milliseconds::max();
   const auto end_time = infinite ? std::chrono::steady_clock::time_point::max()
                                  : std::chrono::steady_clock::now() + timeout;
-
-  user_callback_ran_ = false;
-  alertable_state_ = true;
 
   std::pair<WaitResult, size_t> result;
 
@@ -298,18 +293,7 @@ std::pair<WaitResult, size_t> AlertableWait(std::chrono::milliseconds timeout,
       break;
     }
 
-    if (user_callback_ran_) {
-      result = std::make_pair(WaitResult::kUserCallback, size_t(0));
-      break;
-    }
-
-    // A callback queued just before the wait became alertable was left
-    // pending by the signal handler. Run it here, not alertable, so the
-    // handler can't run it at the same time.
-    alertable_state_ = false;
-    const bool ran_pending = RunPendingUserCallback();
-    alertable_state_ = true;
-    if (ran_pending) {
+    if (RunPendingUserCallback()) {
       result = std::make_pair(WaitResult::kUserCallback, size_t(0));
       break;
     }
@@ -319,7 +303,6 @@ std::pair<WaitResult, size_t> AlertableWait(std::chrono::milliseconds timeout,
     }
   }
 
-  alertable_state_ = false;
   return result;
 }
 
@@ -1250,36 +1233,42 @@ class PosixCondition<Thread> final : public PosixConditionBase {
 
   void QueueUserCallback(std::function<void()> callback) {
     WaitStarted();
-    std::unique_lock lock(callback_mutex_);
-    user_callback_ = std::move(callback);
-    callback_pending_ = true;
-    sigval value{};
-    value.sival_ptr = this;
-#if XE_PLATFORM_ANDROID
-    sigqueue(pthread_gettid_np(thread_),
-             GetSystemSignal(SignalType::kThreadUserCallback), value);
-#else
-    pthread_sigqueue(thread_, GetSystemSignal(SignalType::kThreadUserCallback),
-                     value);
-#endif
+    {
+      std::lock_guard lock(callback_mutex_);
+      user_callbacks_.push_back(std::move(callback));
+      callback_pending_ = true;
+    }
+    // No signal: an alertable wait runs it at the end of its current slice.
   }
 
-  void CallUserCallback() {
-    std::unique_lock lock(callback_mutex_);
-    if (callback_pending_.exchange(false)) {
-      user_callback_();
+  // Runs the queued callbacks, oldest first, and returns whether there were
+  // any. Each runs without the lock held: it may queue another one, or exit
+  // the thread.
+  bool CallUserCallbacks() {
+    bool ran = false;
+    while (true) {
+      std::function<void()> callback;
+      {
+        std::lock_guard lock(callback_mutex_);
+        if (user_callbacks_.empty()) {
+          callback_pending_ = false;
+          return ran;
+        }
+        callback = std::move(user_callbacks_.front());
+        user_callbacks_.pop_front();
+      }
+      ran = true;
+      callback();
     }
   }
 
-  // Runs a callback that was queued while the thread wasn't alertable, and
-  // so wasn't run by the signal handler.
+  // Runs the queued callbacks, if any, on this (the waiting) thread.
   bool RunPendingUserCallback() {
     if (!callback_pending_) {
       return false;
     }
 
-    CallUserCallback();
-    return true;
+    return CallUserCallbacks();
   }
 
   bool Resume(uint32_t* out_previous_suspend_count = nullptr) {
@@ -1581,7 +1570,7 @@ class PosixCondition<Thread> final : public PosixConditionBase {
   mutable std::mutex state_mutex_;
   mutable std::mutex callback_mutex_;
   mutable std::condition_variable state_signal_;
-  std::function<void()> user_callback_;
+  std::deque<std::function<void()>> user_callbacks_;
   std::atomic<bool> callback_pending_ = false;
 #if XE_PLATFORM_ANDROID
   // Name accessible via name() on Android before API 26 which added
@@ -2014,7 +2003,6 @@ static void ExitIfTerminationSafe(void* signal_context) {
 std::unique_ptr<Thread> Thread::Create(CreationParameters params,
                                        std::function<void()> start_routine) {
   install_signal_handler(SignalType::kThreadSuspend);
-  install_signal_handler(SignalType::kThreadUserCallback);
   install_signal_handler(SignalType::kThreadTerminate);
   auto thread = std::make_unique<PosixThread>();
   if (!thread->Initialize(params, std::move(start_routine))) {
@@ -2078,15 +2066,6 @@ static void signal_handler(int signal, siginfo_t* info, void* context) {
       // In JIT code it exits here, in a wait or a sleep once the handler
       // returns.
       ExitIfTerminationSafe(context);
-    } break;
-    case SignalType::kThreadUserCallback: {
-      assert_not_null(info->si_value.sival_ptr);
-      auto p_thread =
-          static_cast<PosixCondition<Thread>*>(info->si_value.sival_ptr);
-      if (alertable_state_) {
-        p_thread->CallUserCallback();
-        user_callback_ran_ = true;
-      }
     } break;
     case SignalType::kThreadTerminate: {
       ExitIfTerminationSafe(context);

@@ -8,6 +8,10 @@
 */
 
 #include <array>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
 
 #include "xenia/base/threading.h"
 
@@ -1254,6 +1258,57 @@ TEST_CASE("Test Thread QueueUserCallback", "[thread]") {
 
   // TODO(bwrsandman): Test alertable wait returning kUserCallback by using IO
   // callbacks.
+}
+
+// Waits up to 5 s for `thread` to end. A thread that doesn't is stuck for good
+// (a deadlock), and destroying it would hang the test run, so this aborts.
+static void RequireThreadEnds(Thread* thread, const char* what) {
+  if (Wait(thread, false, 5s) != WaitResult::kSuccess) {
+    std::fprintf(stderr, "FATAL: %s: the thread is stuck\n", what);
+    std::abort();
+  }
+}
+
+// Callbacks queued while the thread isn't alertable all run at its next
+// alertable wait, oldest first.
+TEST_CASE("Test Thread QueueUserCallback runs every callback in order",
+          "[thread]") {
+  auto gate = Event::CreateManualResetEvent(false);
+  std::atomic<bool> started = false;
+  std::vector<int> ran;
+  SleepResult sleep_result = SleepResult::kSuccess;
+  auto thread = Thread::Create({}, [&] {
+    started = true;
+    // Not alertable: the callbacks wait.
+    Wait(gate.get(), false);
+    sleep_result = AlertableSleep(2s);
+  });
+  REQUIRE(spin_wait_for(1s, [&] { return started.load(); }));
+  thread->QueueUserCallback([&ran] { ran.push_back(1); });
+  thread->QueueUserCallback([&ran] { ran.push_back(2); });
+  gate->Set();
+  RequireThreadEnds(thread.get(), "callbacks in order");
+  REQUIRE(sleep_result == SleepResult::kAlerted);
+  REQUIRE(ran == std::vector<int>{1, 2});
+}
+
+// A callback may queue another one to its own thread, which runs too.
+TEST_CASE("Test Thread QueueUserCallback from a callback to its own thread",
+          "[thread]") {
+  std::atomic<bool> first_ran = false;
+  std::atomic<bool> second_ran = false;
+  auto thread = Thread::Create({}, [&] {
+    Thread::GetCurrentThread()->QueueUserCallback([&] {
+      first_ran = true;
+      Thread::GetCurrentThread()->QueueUserCallback([&] { second_ran = true; });
+    });
+    AlertableSleep(100ms);
+    // In case the second one is left for the next alertable wait.
+    AlertableSleep(100ms);
+  });
+  RequireThreadEnds(thread.get(), "callback queuing a callback");
+  REQUIRE(first_ran);
+  REQUIRE(second_ran);
 }
 
 }  // namespace test
