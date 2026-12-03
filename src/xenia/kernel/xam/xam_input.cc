@@ -109,8 +109,8 @@ dword_result_t XamInputGetCapabilities_entry(
 }
 DECLARE_XAM_EXPORT1(XamInputGetCapabilities, kInput, kSketchy);
 
-// Xenia's own UI is up: titles see idle controllers. Kernel tests have no
-// XamState.
+// Xenia's own UI is up: titles see idle controllers. A kernel test's
+// KernelState may have no XamState.
 static bool InputHiddenByUI() {
   auto xam_state = kernel_state()->xam_state();
   return xam_state && xam_state->IsUIActive();
@@ -154,7 +154,7 @@ dword_result_t XamInputGetState_entry(dword_t user_index, dword_t flags,
         user_index, !flags ? X_INPUT_FLAG::X_INPUT_FLAG_GAMEPAD : flags,
         input_state);
 
-    // A KernelState built for the kernel tests has no XAM state.
+    // A KernelState built for the kernel tests may have no XAM state.
     auto* xam_state = kernel_state()->xam_state();
     if (xam_state && input_state && result == X_ERROR_SUCCESS) {
       xam_state->ui_input_filter().FilterState(user_index, input_state);

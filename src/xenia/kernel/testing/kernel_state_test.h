@@ -22,6 +22,7 @@
 #include "xenia/cpu/export_resolver.h"
 #include "xenia/cpu/processor.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/xam/xam_state.h"
 #include "xenia/memory.h"
 #include "xenia/vfs/virtual_file_system.h"
 
@@ -51,6 +52,14 @@ class KernelStateTest {
   Memory* memory() { return &memory_; }
   cpu::Processor* processor() { return &processor_; }
   KernelState* kernel_state() { return kernel_state_.get(); }
+
+  // Gives the kernel a XamState with XAM's UI state and its input filter only
+  // (no profiles, content or apps), for tests of the XAM input exports. Its
+  // UI closing reads the input system passed to the constructor.
+  xam::XamState* CreateXamUIState() {
+    kernel_state_->xam_state_.reset(new xam::XamState(kernel_state_.get()));
+    return kernel_state_->xam_state();
+  }
 
  private:
   Memory memory_;
