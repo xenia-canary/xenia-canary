@@ -25,6 +25,7 @@
 #include "xenia/hid/input_driver.h"
 #include "xenia/hid/input_system.h"
 #include "xenia/kernel/testing/kernel_state_test.h"
+#include "xenia/kernel/xam/ui_input_filter.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_ordinals.h"
 
@@ -408,6 +409,70 @@ TEST_CASE_METHOD(XamInputRawStateTest, "RawStateShortCapacityIsRejected",
   CHECK(Hex(RawBytes()) == Hex(WiredReport({0x00, 0x00, 0x80, 0x00, 0x00, 0x00,
                                             0xFF, 0xFF, 0x00, 0x00, 0x00, 0x7F},
                                            packet)));
+}
+
+// XAM's UI input filter (ui_input_filter.h) hides the buttons held when XAM
+// UI closed until they are released. The raw report carries the same buttons,
+// so a title that reads them there (45410914 does for keyboard instruments)
+// must not see them either. XamInputRawState applies the filter through
+// FilterRawReport; a test KernelState has no XamState, so this drives a
+// UIInputFilter of its own over the same input system.
+TEST_CASE_METHOD(XamInputRawStateTest,
+                 "RawStateHidesButtonsHeldWhenTheUIClosed",
+                 "[kernel][xam][input]") {
+  // START closed the dialog. Its bit is in the low byte of the buttons word
+  // and B's in the high byte, so a swapped byte order shows.
+  X_INPUT_GAMEPAD pad = KeyboardPad(0x80);
+  pad.buttons = hid::X_INPUT_GAMEPAD_START;
+  driver_->Connect(1, hid::XINPUT_DEVSUBTYPE_KEYBOARD_INSTRUMENT, pad);
+
+  xam::UIInputFilter filter;
+  filter.OnUIClosed(&input_system);
+
+  auto read_filtered = [&]() {
+    X_INPUT_RAW_STATE report = {};
+    auto lock = input_system.lock();
+    REQUIRE(input_system.GetRawState(1, hid::X_INPUT_FLAG_GAMEPAD, &report) ==
+            X_ERROR_SUCCESS);
+    filter.FilterRawReport(1, &report);
+    std::array<uint8_t, 0x28> bytes;
+    std::memcpy(bytes.data(), &report, bytes.size());
+    return bytes;
+  };
+
+  // START still held: hidden. The keys (LT bit 7), the other axes and the
+  // packet number (Connect's 0x1233, advanced once by the read at close) are
+  // not buttons and stay as they are.
+  const auto expected = WiredReport(
+      {0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x7F},
+      0x1234);
+  CHECK(Hex(read_filtered()) == Hex(expected));
+
+  // B pressed while START is held: B shows (0x2000, wire order 00 20), START
+  // does not.
+  pad.buttons = hid::X_INPUT_GAMEPAD_B | hid::X_INPUT_GAMEPAD_START;
+  driver_->SetPad(1, pad);
+  auto bytes = read_filtered();
+  CHECK(bytes[2] == 0x00);
+  CHECK(bytes[3] == 0x20);
+
+  // B released, START still held: nothing shows.
+  pad.buttons = hid::X_INPUT_GAMEPAD_START;
+  driver_->SetPad(1, pad);
+  bytes = read_filtered();
+  CHECK(bytes[2] == 0x00);
+  CHECK(bytes[3] == 0x00);
+
+  // START released, then pressed again: a new press shows (0x0010, wire
+  // order 10 00).
+  pad.buttons = 0;
+  driver_->SetPad(1, pad);
+  read_filtered();
+  pad.buttons = hid::X_INPUT_GAMEPAD_START;
+  driver_->SetPad(1, pad);
+  bytes = read_filtered();
+  CHECK(bytes[2] == 0x10);
+  CHECK(bytes[3] == 0x00);
 }
 
 }  // namespace test

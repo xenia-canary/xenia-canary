@@ -221,17 +221,27 @@ dword_result_t XamInputRawState_entry(dword_t user_index, dword_t flags,
   auto input_system = kernel_state()->input_system();
   {
     auto lock = input_system->lock();
+    // As XamInputGetState, checked before the device is read; and under the
+    // lock the UI filter uses, so a dialog that closes during the read can't
+    // make it return the buttons that closed it.
+    const bool hidden_by_ui = InputHiddenByUI();
     result = input_system->GetRawState(
         user_index, !flags ? X_INPUT_FLAG::X_INPUT_FLAG_GAMEPAD : flags,
         &report);
+    if (result == X_ERROR_SUCCESS) {
+      if (hidden_by_ui) {
+        // As XamInputGetState: the title sees an idle device, packet 0.
+        xe::hid::BuildWiredRawReport(X_INPUT_STATE{}, &report);
+      } else if (auto* xam_state = kernel_state()->xam_state()) {
+        // As XamInputGetState: the buttons that closed XAM UI stay hidden
+        // until they are released.
+        xam_state->ui_input_filter().FilterRawReport(user_index, &report);
+      }
+    }
   }
   if (result != X_ERROR_SUCCESS) {
     // The guest buffer is left as it was.
     return result;
-  }
-  if (InputHiddenByUI()) {
-    // As XamInputGetState: the title sees an idle device (packet number 0).
-    xe::hid::BuildWiredRawReport(X_INPUT_STATE{}, &report);
   }
   std::memcpy(raw_state, &report, sizeof(report));
   return X_ERROR_SUCCESS;

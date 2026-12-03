@@ -43,6 +43,11 @@ void BuildWiredRawReport(const X_INPUT_STATE& in, X_INPUT_RAW_STATE* out);
 // The report's data_length: header (2) + payload (18) bytes.
 constexpr uint8_t kWiredRawReportLength = 0x14;
 
+// The buttons word of a report BuildWiredRawReport built, read and written in
+// its wire order.
+uint16_t GetWiredRawReportButtons(const X_INPUT_RAW_STATE& report);
+void SetWiredRawReportButtons(uint16_t buttons, X_INPUT_RAW_STATE* report);
+
 }  // namespace hid
 }  // namespace xe
 

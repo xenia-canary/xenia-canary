@@ -40,5 +40,14 @@ void BuildWiredRawReport(const X_INPUT_STATE& in, X_INPUT_RAW_STATE* out) {
   out->packet_number = uint32_t(in.packet_number);
 }
 
+uint16_t GetWiredRawReportButtons(const X_INPUT_RAW_STATE& report) {
+  const uint8_t* payload = report.data + 2;
+  return static_cast<uint16_t>(payload[0] | payload[1] << 8);
+}
+
+void SetWiredRawReportButtons(uint16_t buttons, X_INPUT_RAW_STATE* report) {
+  PutWire16(report->data + 2, buttons);
+}
+
 }  // namespace hid
 }  // namespace xe
