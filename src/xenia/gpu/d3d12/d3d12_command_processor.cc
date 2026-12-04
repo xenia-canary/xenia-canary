@@ -3610,18 +3610,10 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
         readback_length);
   }
 
-  if (readback_mode != ReadbackResolveMode::kFast) {
-    // Wait for GPU to finish (accurate but slow)
-    if (!AwaitAllQueueOperationsCompletion()) {
-      return true;
-    }
-  } else if (read_cache_miss) {
-    // Delayed sync, but the previous buffer doesn't exist - use the current
-    // buffer with a sync as a fallback.
-    read_index = write_index;
-    if (!AwaitAllQueueOperationsCompletion()) {
-      return true;
-    }
+  if (readback_mode != ReadbackResolveMode::kFast || read_cache_miss) {
+    AddResolveReadback(written_address, readback_length, resolve_key,
+                       write_index);
+    return true;
   }
 
   ID3D12Resource* read_source = rb.buffers[read_index];
