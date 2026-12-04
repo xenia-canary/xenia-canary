@@ -81,6 +81,7 @@ constexpr size_t kFastZPDCacheMaxEntries = 1024;
 
 class GraphicsSystem;
 class Shader;
+class SharedMemory;
 
 struct SwapState {
   // Lock must be held when changing data in this structure.
@@ -237,6 +238,62 @@ class CommandProcessor {
   // rarely needed, most register writes have no special logic here
   XE_NOINLINE
   void HandleSpecialRegisterWrite(uint32_t index, uint32_t value);
+
+  // Full resolve and memexport readback are copied at the guest's next sync
+  // point, so one wait covers everything before it.
+  struct MemexportReadbackRange {
+    uint32_t address;
+    uint32_t size;
+    // Pre-draw copy offset. The post-draw copy is at the same offset in the
+    // second half.
+    uint32_t snapshot_offset;
+  };
+
+  struct ResolveReadback {
+    uint32_t address;
+    uint32_t length;
+    uint64_t key;
+    uint32_t buffer_index;
+  };
+
+  // Copied before exports, which are diffed against memory that has any later
+  // resolve.
+  virtual void FlushReadback() {}
+
+  bool IsReadbackPending() const {
+    return !memexport_readback_pending_.empty() ||
+           !resolve_readback_pending_.empty();
+  }
+
+  void FlushReadbackIfPending() {
+    if (IsReadbackPending()) {
+      FlushReadback();
+    }
+  }
+
+  // Flushes if the guest wrote to a pending range, as its upload would
+  // overwrite the GPU's data, or if the draw's indices are in one.
+  void FlushReadbackBeforeDraw(const SharedMemory& shared_memory, bool is_draw);
+
+  bool MemexportReadbackFits(uint32_t length, uint32_t half_size) const {
+    return memexport_readback_pending_size_ <= half_size &&
+           length <= half_size - memexport_readback_pending_size_;
+  }
+
+  // Returns the snapshot offset, or UINT32_MAX if a pending range contains it.
+  uint32_t AddMemexportReadbackRange(uint32_t address, uint32_t size);
+  void AddResolveReadback(uint32_t address, uint32_t length, uint64_t key,
+                          uint32_t buffer_index);
+
+  void ClearReadback() {
+    memexport_readback_pending_.clear();
+    memexport_readback_pending_size_ = 0;
+    resolve_readback_pending_.clear();
+  }
+
+  std::vector<MemexportReadbackRange> memexport_readback_pending_;
+  uint32_t memexport_readback_pending_size_ = 0;
+  std::vector<ResolveReadback> resolve_readback_pending_;
 
   virtual void WriteRegister(uint32_t index, uint32_t value);
 
