@@ -1,0 +1,37 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2026 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#ifndef XENIA_UI_SHADERS_COLOR_CORRECTION_XESLI_
+#define XENIA_UI_SHADERS_COLOR_CORRECTION_XESLI_
+
+// Color correction of the guest output using a 3D lookup table (LUT), applied
+// during presentation.
+//
+// The LUT is a combined sampler3D bound at set 1, binding 0 by the Vulkan
+// presenter, and the strength is provided through push constants. The LUT is
+// sampled in the display-encoded space the guest output is in, so standard
+// .cube LUTs can be used.
+//
+// Implemented for Vulkan (GLSL) only for now; the other backends don't bind
+// the LUT, so they don't apply the correction.
+
+#if SHADING_LANGUAGE_GLSL_XE
+
+float3_xe xe_color_correction(float3_xe color, sampler3D lut, float strength) {
+  if (strength <= 0.0f) {
+    return color;
+  }
+  float3_xe corrected =
+      sample_comb_lod_3d_xe(lut, clamp(color, 0.0f, 1.0f), 0.0f).rgb;
+  return mix(color, corrected, clamp(strength, 0.0f, 1.0f));
+}
+
+#endif  // SHADING_LANGUAGE_GLSL_XE
+
+#endif  // XENIA_UI_SHADERS_COLOR_CORRECTION_XESLI_
