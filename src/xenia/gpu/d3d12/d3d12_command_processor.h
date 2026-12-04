@@ -513,6 +513,9 @@ class D3D12CommandProcessor final : public CommandProcessor {
   ID3D12Resource* RequestReadbackBuffer(uint32_t size);
 
   void FlushReadback() override;
+  void CopyWatchedResolveToGuest(const ResolveReadback& resolve) override;
+  // Copies a resolve the GPU has finished from its readback buffer.
+  void CopyResolveReadbackToGuest(const ResolveReadback& resolve);
 
   void WriteGammaRampSRV(bool is_pwl, D3D12_CPU_DESCRIPTOR_HANDLE handle) const;
   void WriteZPDCounterRawUAVDescriptor(
