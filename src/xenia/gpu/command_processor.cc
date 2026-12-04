@@ -97,12 +97,19 @@ DEFINE_string(
     "Controls CPU readback of render-to-texture resolve results.\n"
     " fast: Read from previous frame (1 frame delay, no GPU stall, slight "
     "performance hit)\n"
-    " full: Wait for the GPU at the guest's next sync point (fence, interrupt "
-    "or swap), then copy (accurate, one GPU-CPU stall per sync point)\n"
+    " full: Copy when the CPU first accesses the destination, waiting for "
+    "the GPU only then (accurate, no stall for resolves only the GPU uses, "
+    "one stall per sync point for destinations the CPU reads)\n"
     " none: Disable readback completely (some games render better without it)",
     "GPU");
 
 UPDATE_from_string(readback_resolve, 2025, 12, 4, 21, "fast");
+
+DEFINE_uint32(
+    readback_resolve_watch_fallback, 64,
+    "How many resolves to a destination the CPU has read are copied at the "
+    "next sync point before it's watched again (0 always watches).",
+    "GPU");
 
 DEFINE_bool(
     readback_resolve_half_pixel_offset, false,
@@ -646,11 +653,26 @@ void CommandProcessor::FlushReadbackBeforeDraw(
 }
 
 void CommandProcessor::AddResolveReadback(uint32_t address, uint32_t length,
-                                          uint64_t key, uint32_t buffer_index) {
+                                          uint64_t key, uint32_t buffer_index,
+                                          bool watch) {
+  if (watch) {
+    auto global_lock = global_critical_region::Acquire();
+    auto skip_it = resolve_read_watch_skips_.find(key);
+
+    if (skip_it != resolve_read_watch_skips_.end()) {
+      watch = false;
+
+      if (!--skip_it->second) {
+        resolve_read_watch_skips_.erase(skip_it);
+      }
+    }
+  }
+
   for (ResolveReadback& resolve : resolve_readback_pending_) {
     if (resolve.key == key) {
       // The buffer has the later resolve's data by the time it's read.
       resolve.buffer_index = buffer_index;
+      resolve.watch = watch;
       return;
     }
   }
@@ -660,6 +682,138 @@ void CommandProcessor::AddResolveReadback(uint32_t address, uint32_t length,
   resolve.length = length;
   resolve.key = key;
   resolve.buffer_index = buffer_index;
+  resolve.watch = watch;
+  resolve.submission = 0;
+}
+
+void CommandProcessor::WatchPendingResolveReadbacks(uint64_t submission) {
+  auto global_lock = global_critical_region::Acquire();
+
+  if (!resolve_read_watch_callback_handle_) {
+    resolve_read_watch_callback_handle_ =
+        memory_->RegisterPhysicalMemoryReadCallback(
+            ResolveReadWatchCallbackThunk, this);
+  }
+
+  for (ResolveReadback& resolve : resolve_readback_pending_) {
+    if (!resolve.watch) {
+      continue;
+    }
+
+    std::erase_if(resolve_readback_watched_,
+                  [&resolve](const ResolveReadback& watched) {
+                    return watched.key == resolve.key;
+                  });
+    resolve.submission = submission;
+    resolve_readback_watched_.push_back(resolve);
+    memory_->EnablePhysicalMemoryAccessCallbacks(resolve.address,
+                                                 resolve.length, false, true);
+  }
+
+  std::erase_if(resolve_readback_pending_,
+                [](const ResolveReadback& resolve) { return resolve.watch; });
+}
+
+std::pair<uint32_t, uint32_t> CommandProcessor::DeliverWatchedResolves(
+    uint32_t address, uint32_t length, bool accessed) {
+  size_t watched_count = resolve_readback_watched_.size();
+
+  if (!watched_count || !length) {
+    return {0, 0};
+  }
+
+  // Grow the range so overlapping resolves are copied in order.
+  uint64_t range_start = address;
+  uint64_t range_end = uint64_t(address) + length;
+  std::vector<bool> selected(watched_count, false);
+  bool any_selected = false;
+
+  for (bool grown = true; grown;) {
+    grown = false;
+
+    for (size_t i = 0; i < watched_count; ++i) {
+      const ResolveReadback& resolve = resolve_readback_watched_[i];
+      uint64_t resolve_end = uint64_t(resolve.address) + resolve.length;
+
+      if (selected[i] || resolve.address >= range_end ||
+          resolve_end <= range_start) {
+        continue;
+      }
+
+      selected[i] = true;
+      any_selected = true;
+      range_start = std::min(range_start, uint64_t(resolve.address));
+      range_end = std::max(range_end, resolve_end);
+      grown = true;
+    }
+  }
+
+  if (!any_selected) {
+    return {0, 0};
+  }
+
+  VirtualHeap* physical_heap = memory_->GetPhysicalHeap();
+
+  for (size_t i = 0; i < watched_count; ++i) {
+    if (!selected[i]) {
+      continue;
+    }
+
+    const ResolveReadback& resolve = resolve_readback_watched_[i];
+    // Skip memory released or made read-only since.
+    HeapAllocationInfo alloc_info;
+
+    if (!physical_heap ||
+        !physical_heap->QueryRegionInfo(resolve.address, &alloc_info) ||
+        !(alloc_info.state & kMemoryAllocationCommit) ||
+        !(alloc_info.protect & kMemoryProtectWrite)) {
+      continue;
+    }
+
+    CopyWatchedResolveToGuest(resolve);
+
+    if (accessed && cvars::readback_resolve_watch_fallback) {
+      if (resolve_read_watch_skips_.size() >= 1024) {
+        resolve_read_watch_skips_.clear();
+      }
+
+      resolve_read_watch_skips_[resolve.key] =
+          cvars::readback_resolve_watch_fallback;
+    }
+  }
+
+  size_t kept = 0;
+
+  for (size_t i = 0; i < watched_count; ++i) {
+    if (!selected[i]) {
+      resolve_readback_watched_[kept++] = resolve_readback_watched_[i];
+    }
+  }
+
+  resolve_readback_watched_.resize(kept);
+  uint32_t delivered_start = uint32_t(range_start);
+  uint32_t delivered_length = uint32_t(range_end - range_start);
+  memory_->UnwatchPhysicalMemoryReads(delivered_start, delivered_length);
+  return {delivered_start, delivered_length};
+}
+
+std::pair<uint32_t, uint32_t> CommandProcessor::ResolveReadWatchCallbackThunk(
+    void* context, uint32_t physical_address_start, uint32_t length) {
+  return reinterpret_cast<CommandProcessor*>(context)->DeliverWatchedResolves(
+      physical_address_start, length, true);
+}
+
+void CommandProcessor::ShutdownResolveReadWatch() {
+  auto global_lock = global_critical_region::Acquire();
+
+  if (resolve_read_watch_callback_handle_) {
+    memory_->UnregisterPhysicalMemoryReadCallback(
+        resolve_read_watch_callback_handle_);
+    resolve_read_watch_callback_handle_ = nullptr;
+  }
+
+  resolve_readback_watched_.clear();
+  resolve_read_watch_skips_.clear();
 }
 
 uint32_t CommandProcessor::AddMemexportReadbackRange(uint32_t address,

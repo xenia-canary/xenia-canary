@@ -169,6 +169,12 @@ X_STATUS XFile::ReadInternal(uint32_t buffer_guest_address,
                 memory::PageAccess::kReadWrite) {
           result = X_STATUS_ACCESS_VIOLATION;
         } else {
+          // The read bypasses the page protection, so pending resolves land
+          // first.
+          if (buffer_physical_heap) {
+            DeliverReadWatches(buffer_guest_address, buffer_length);
+          }
+
           result = file_->ReadSync(
               std::span<uint8_t>(
                   buffer_physical_heap
@@ -310,6 +316,7 @@ X_STATUS XFile::Write(uint32_t buffer_guest_address, uint32_t buffer_length,
         byte_offset > file_size || buffer_length > file_size - byte_offset;
   }
 
+  DeliverReadWatches(buffer_guest_address, buffer_length);
   size_t bytes_written = 0;
   X_STATUS result = file_->WriteSync(
       std::span<uint8_t>(memory()->TranslateVirtual(buffer_guest_address),
@@ -339,6 +346,21 @@ X_STATUS XFile::Write(uint32_t buffer_guest_address, uint32_t buffer_length,
   return result;
 }
 
+void XFile::DeliverReadWatches(uint32_t buffer_guest_address,
+                               uint32_t buffer_length) {
+  if (!buffer_length) {
+    return;
+  }
+
+  BaseHeap* heap = memory()->LookupHeap(buffer_guest_address);
+
+  if (heap && heap->heap_type() == HeapType::kGuestPhysical) {
+    memory()->TriggerPhysicalMemoryCallbacks(
+        xe::global_critical_region::AcquireDirect(), buffer_guest_address,
+        buffer_length, false, true);
+  }
+}
+
 X_STATUS XFile::WriteGather(uint32_t segments_guest_address, uint32_t length,
                             uint64_t byte_offset, uint32_t* out_bytes_written,
                             uint32_t apc_context) {
@@ -361,6 +383,7 @@ X_STATUS XFile::WriteGather(uint32_t segments_guest_address, uint32_t length,
   while (written_total < length) {
     uint32_t write_length = std::min(length - written_total, page_size);
     size_t bytes_written = 0;
+    DeliverReadWatches(*segments, write_length);
     result = file_->WriteSync(
         std::span<uint8_t>(memory()->TranslateVirtual(*segments), write_length),
         size_t(byte_offset + written_total), &bytes_written);

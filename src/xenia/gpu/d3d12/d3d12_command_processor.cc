@@ -1688,6 +1688,8 @@ bool D3D12CommandProcessor::SetupContext() {
 void D3D12CommandProcessor::ShutdownContext() {
   AwaitAllQueueOperationsCompletion();
 
+  ShutdownResolveReadWatch();
+
   for (auto& pair : readback_buffers_) {
     ui::d3d12::util::ReleaseAndNull(pair.second.buffers[0]);
     ui::d3d12::util::ReleaseAndNull(pair.second.buffers[1]);
@@ -3462,10 +3464,18 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
 
   uint64_t resolve_key =
       MakeReadbackResolveKey(written_address, written_length);
+  ReadbackResolveMode readback_mode = GetReadbackResolveMode();
+  // A faulting thread may be copying a watched resolve from these buffers.
+  auto global_lock = global_critical_region::Acquire();
   ReadbackBuffer& rb = readback_buffers_[resolve_key];
   rb.last_used_frame = frame_current_;
 
   uint32_t write_index = rb.current_index;
+
+  if (GetWatchedResolveBufferIndex(resolve_key) == write_index) {
+    write_index = 1 - write_index;
+  }
+
   uint32_t size = AlignReadbackBufferSize(readback_length);
 
   // Allocate/resize write buffer if needed
@@ -3491,7 +3501,8 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
     }
   }
 
-  ReadbackResolveMode readback_mode = GetReadbackResolveMode();
+  global_lock.unlock();
+
   uint32_t read_index = readback_mode == ReadbackResolveMode::kFast
                             ? 1 - write_index
                             : write_index;
@@ -3611,8 +3622,11 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
   }
 
   if (readback_mode != ReadbackResolveMode::kFast || read_cache_miss) {
+    // Full watches the destination, or copies at the next sync point once the
+    // CPU has read it.
     AddResolveReadback(written_address, readback_length, resolve_key,
-                       write_index);
+                       write_index,
+                       readback_mode == ReadbackResolveMode::kFull);
     return true;
   }
 
@@ -3845,12 +3859,14 @@ bool D3D12CommandProcessor::BeginSubmission(bool is_guest_command) {
     // Evict old readback buffers only when map gets too large to prevent
     // unbounded memory growth. Don't do this every frame as it's expensive.
     if (readback_buffers_.size() > kMaxReadbackBuffers) {
+      auto global_lock = global_critical_region::Acquire();
+
       for (auto it = readback_buffers_.begin();
            it != readback_buffers_.end();) {
-        // Evict if not used recently
         if (frame_current_ > kReadbackBufferEvictionAgeFrames &&
             it->second.last_used_frame <
-                frame_current_ - kReadbackBufferEvictionAgeFrames) {
+                frame_current_ - kReadbackBufferEvictionAgeFrames &&
+            GetWatchedResolveBufferIndex(it->first) == UINT32_MAX) {
           // Release both buffers
           if (it->second.buffers[0] != nullptr) {
             it->second.buffers[0]->Release();
@@ -5849,8 +5865,58 @@ ID3D12Resource* D3D12CommandProcessor::RequestReadbackBuffer(uint32_t size) {
   return memexport_readback_buffer_;
 }
 
+void D3D12CommandProcessor::CopyResolveReadbackToGuest(
+    const ResolveReadback& resolve) {
+  auto it = readback_buffers_.find(resolve.key);
+
+  if (it == readback_buffers_.end()) {
+    return;
+  }
+
+  ID3D12Resource* buffer = it->second.buffers[resolve.buffer_index];
+
+  if (buffer == nullptr ||
+      resolve.length > it->second.sizes[resolve.buffer_index]) {
+    return;
+  }
+
+  D3D12_RANGE readback_range;
+  readback_range.Begin = 0;
+  readback_range.End = resolve.length;
+  void* readback_mapping;
+
+  if (SUCCEEDED(buffer->Map(0, &readback_range, &readback_mapping))) {
+    memory::vastcpy(memory_->TranslatePhysical(resolve.address),
+                    static_cast<uint8_t*>(readback_mapping), resolve.length);
+    D3D12_RANGE readback_write_range = {};
+    buffer->Unmap(0, &readback_write_range);
+  }
+}
+
+void D3D12CommandProcessor::CopyWatchedResolveToGuest(
+    const ResolveReadback& resolve) {
+  // The completion timeline belongs to the GPU thread, so wait on the fence.
+  ID3D12Fence* fence = completion_timeline_->GetFence();
+
+  if (fence->GetCompletedValue() < resolve.submission &&
+      FAILED(fence->SetEventOnCompletion(resolve.submission, nullptr))) {
+    return;
+  }
+
+  CopyResolveReadbackToGuest(resolve);
+}
+
 void D3D12CommandProcessor::FlushReadback() {
   if (!IsReadbackPending()) {
+    return;
+  }
+
+  if (memexport_readback_pending_.empty() && !IsResolveReadbackAwaitPending()) {
+    if (submission_open_) {
+      EndSubmission(false);
+    }
+
+    WatchPendingResolveReadbacks(GetCurrentSubmission() - 1);
     return;
   }
 
@@ -5874,32 +5940,12 @@ void D3D12CommandProcessor::FlushReadback() {
     }
 
     if (AwaitAllQueueOperationsCompletion()) {
+      // Earlier watched resolves go first, so they don't land over these.
+      auto global_lock = global_critical_region::Acquire();
+
       for (const ResolveReadback& resolve : resolve_readback_pending_) {
-        auto it = readback_buffers_.find(resolve.key);
-
-        if (it == readback_buffers_.end()) {
-          continue;
-        }
-
-        ID3D12Resource* buffer = it->second.buffers[resolve.buffer_index];
-
-        if (buffer == nullptr ||
-            resolve.length > it->second.sizes[resolve.buffer_index]) {
-          continue;
-        }
-
-        D3D12_RANGE readback_range;
-        readback_range.Begin = 0;
-        readback_range.End = resolve.length;
-        void* readback_mapping;
-
-        if (SUCCEEDED(buffer->Map(0, &readback_range, &readback_mapping))) {
-          memory::vastcpy(memory_->TranslatePhysical(resolve.address),
-                          static_cast<uint8_t*>(readback_mapping),
-                          resolve.length);
-          D3D12_RANGE readback_write_range = {};
-          buffer->Unmap(0, &readback_write_range);
-        }
+        DeliverWatchedResolves(resolve.address, resolve.length);
+        CopyResolveReadbackToGuest(resolve);
       }
 
       D3D12_RANGE readback_range;
@@ -5914,6 +5960,7 @@ void D3D12CommandProcessor::FlushReadback() {
 
         for (const MemexportReadbackRange& range :
              memexport_readback_pending_) {
+          DeliverWatchedResolves(range.address, range.size);
           // Per byte, as 8 and 16 bit exports aren't a multiple of 4 bytes.
           const uint8_t* before_bytes = mapping_bytes + range.snapshot_offset;
           const uint8_t* after_bytes = before_bytes + half_size;
