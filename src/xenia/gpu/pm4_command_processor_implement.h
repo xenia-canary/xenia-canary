@@ -657,6 +657,8 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_INTERRUPT(
 
   // generate interrupt from the command stream
   uint32_t cpu_mask = reader_.ReadAndSwap<uint32_t>();
+  FlushReadbackIfPending();
+
   for (int n = 0; n < 6; n++) {
     if (cpu_mask & (1 << n)) {
       graphics_system_->DispatchInterruptCallback(1, n);
@@ -683,6 +685,9 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_XE_SWAP(uint32_t packet,
   uint32_t frontbuffer_width = reader_.ReadAndSwap<uint32_t>();
   uint32_t frontbuffer_height = reader_.ReadAndSwap<uint32_t>();
   reader_.AdvanceRead((count - 4) * sizeof(uint32_t));
+
+  // The guest sees the swap through an interrupt.
+  FlushReadbackIfPending();
 
   COMMAND_PROCESSOR::IssueSwap(frontbuffer_ptr, frontbuffer_width,
                                frontbuffer_height);
@@ -824,6 +829,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_REG_TO_MEM(
   assert_true(reg_addr < RegisterFile::kRegisterCount);
   reg_val = register_file_->values[reg_addr];
 
+  FlushReadbackIfPending();
   auto endianness = static_cast<xenos::Endian>(mem_addr & 0x3);
   mem_addr &= ~0x3;
   reg_val = GpuSwap(reg_val, endianness);
@@ -835,6 +841,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_REG_TO_MEM(
 XE_NOINLINE
 bool COMMAND_PROCESSOR::ExecutePacketType3_MEM_WRITE(
     uint32_t packet, uint32_t count) XE_RESTRICT {
+  FlushReadbackIfPending();
   uint32_t write_addr = reader_.ReadAndSwap<uint32_t>();
   for (uint32_t i = 0; i < count - 1; i++) {
     uint32_t write_data = reader_.ReadAndSwap<uint32_t>();
@@ -878,6 +885,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_COND_WRITE(
     // Write.
     if (wait_info & 0x100) {
       // Memory.
+      FlushReadbackIfPending();
       auto endianness = static_cast<xenos::Endian>(write_reg_addr & 0x3);
       write_reg_addr &= ~0x3;
       write_data = GpuSwap(write_data, endianness);
@@ -915,6 +923,8 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_EVENT_WRITE_SHD(
     uint32_t packet, uint32_t count) XE_RESTRICT {
   // generate a VS|PS_done event
   uint32_t initiator = reader_.ReadAndSwap<uint32_t>();
+  // The guest's fences are these writes.
+  FlushReadbackIfPending();
   uint32_t address = reader_.ReadAndSwap<uint32_t>();
   uint32_t value = reader_.ReadAndSwap<uint32_t>();
   // Writeback initiator.
@@ -952,6 +962,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_EVENT_WRITE_EXT(
     uint32_t packet, uint32_t count) XE_RESTRICT {
   // generate a screen extent event
   uint32_t initiator = reader_.ReadAndSwap<uint32_t>();
+  FlushReadbackIfPending();
   uint32_t address = reader_.ReadAndSwap<uint32_t>();
   // Writeback initiator.
   COMMAND_PROCESSOR::WriteEventInitiator(initiator & 0x3F);
@@ -999,6 +1010,8 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_EVENT_WRITE_ZPD(
   if (!report_address) {
     return true;
   }
+
+  FlushReadbackIfPending();
 
   if (zpd_mode_ != ZPDMode::kFake && !zpd_force_fake_fallback_) {
     // Z-Pass Done (ZPD) facilitates all D3D occlusion queries.

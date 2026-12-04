@@ -21,6 +21,7 @@
 #include "xenia/gpu/graphics_system.h"
 #include "xenia/gpu/packet_disassembler.h"
 #include "xenia/gpu/sampler_info.h"
+#include "xenia/gpu/shared_memory.h"
 #include "xenia/gpu/texture_info.h"
 #include "xenia/gpu/xenos_zpd_report.h"
 #include "xenia/kernel/kernel_state.h"
@@ -120,8 +121,9 @@ DEFINE_bool(
     readback_memexport, false,
     "Read data written by memory export in shaders on the CPU. "
     "This may be needed in some games (but many only access exported data on "
-    "the GPU, and this flag isn't needed to handle such behavior), but causes "
-    "mid-frame synchronization, so it has a huge performance impact.",
+    "the GPU, and this flag isn't needed to handle such behavior). The GPU is "
+    "awaited at the guest's next sync point (fence, interrupt or swap) rather "
+    "than after every export draw, but each such wait is still costly.",
     "GPU");
 
 namespace xe {
@@ -414,6 +416,8 @@ void CommandProcessor::WorkerThreadMain() {
     // Keep in mind that the gpu also updates the cpu-side copy if the write
     // pointer and read pointer would be equal
     if (read_ptr_writeback_ptr_) {
+      // The guest knows the GPU is idle once it sees the read pointer.
+      FlushReadbackIfPending();
       xe::store_and_swap<uint32_t>(
           memory_->TranslatePhysical(read_ptr_writeback_ptr_), read_ptr_index_);
     }
@@ -602,6 +606,82 @@ void CommandProcessor::LogRegisterSets(uint32_t base_register_index,
 #endif
 }
 
+void CommandProcessor::FlushReadbackBeforeDraw(
+    const SharedMemory& shared_memory, bool is_draw) {
+  if (!IsReadbackPending()) {
+    return;
+  }
+
+  uint32_t index_address = 0, index_length = 0;
+
+  if (is_draw) {
+    const RegisterFile& regs = *register_file_;
+    auto draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
+
+    if (draw_initiator.source_select == xenos::SourceSelect::kDMA) {
+      // Up to 4 bytes per index
+      index_address = regs[XE_GPU_REG_VGT_DMA_BASE];
+      index_length = draw_initiator.num_indices << 2;
+    }
+  }
+
+  auto needs_flush = [&](uint32_t address, uint32_t length) {
+    return !shared_memory.IsRangeValid(address, length) ||
+           (index_length && index_address < address + length &&
+            address < index_address + index_length);
+  };
+
+  for (const MemexportReadbackRange& range : memexport_readback_pending_) {
+    if (needs_flush(range.address, range.size)) {
+      FlushReadback();
+      return;
+    }
+  }
+
+  for (const ResolveReadback& resolve : resolve_readback_pending_) {
+    if (needs_flush(resolve.address, resolve.length)) {
+      FlushReadback();
+      return;
+    }
+  }
+}
+
+void CommandProcessor::AddResolveReadback(uint32_t address, uint32_t length,
+                                          uint64_t key, uint32_t buffer_index) {
+  for (ResolveReadback& resolve : resolve_readback_pending_) {
+    if (resolve.key == key) {
+      // The buffer has the later resolve's data by the time it's read.
+      resolve.buffer_index = buffer_index;
+      return;
+    }
+  }
+
+  ResolveReadback& resolve = resolve_readback_pending_.emplace_back();
+  resolve.address = address;
+  resolve.length = length;
+  resolve.key = key;
+  resolve.buffer_index = buffer_index;
+}
+
+uint32_t CommandProcessor::AddMemexportReadbackRange(uint32_t address,
+                                                     uint32_t size) {
+  for (const MemexportReadbackRange& range : memexport_readback_pending_) {
+    if (address >= range.address &&
+        address + size <= range.address + range.size) {
+      // Its snapshot is from before this draw, so the diff also covers what
+      // this draw changes.
+      return UINT32_MAX;
+    }
+  }
+
+  MemexportReadbackRange& range = memexport_readback_pending_.emplace_back();
+  range.address = address;
+  range.size = size;
+  range.snapshot_offset = memexport_readback_pending_size_;
+  memexport_readback_pending_size_ += size;
+  return range.snapshot_offset;
+}
+
 void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
                                                   uint32_t value) {
   RegisterFile& regs = *register_file_;
@@ -610,6 +690,7 @@ void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
     uint32_t scratch_reg = index - XE_GPU_REG_SCRATCH_REG0;
     if ((1 << scratch_reg) & regs.values[XE_GPU_REG_SCRATCH_UMSK]) {
       // Enabled - write to address.
+      FlushReadbackIfPending();
       uint32_t scratch_addr = regs.values[XE_GPU_REG_SCRATCH_ADDR];
       uint32_t mem_addr = scratch_addr + (scratch_reg * 4);
       xe::store_and_swap<uint32_t>(memory_->TranslatePhysical(mem_addr), value);
