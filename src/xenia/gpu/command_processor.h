@@ -41,7 +41,7 @@ enum class GPUSetting { ClearMemoryPageState, ReadbackMemexport };
 enum class ReadbackResolveMode {
   kDisabled,  // No readback (none)
   kFast,      // Delayed sync, 1 frame behind (fast)
-  kFull       // Immediate sync with GPU stall (full)
+  kFull       // Copied on the CPU's first access of the destination (full)
 };
 
 // Occlusion queries - ZPD report mode.
@@ -254,6 +254,8 @@ class CommandProcessor {
     uint32_t length;
     uint64_t key;
     uint32_t buffer_index;
+    bool watch;
+    uint64_t submission;
   };
 
   // Copied before exports, which are diffed against memory that has any later
@@ -283,7 +285,17 @@ class CommandProcessor {
   // Returns the snapshot offset, or UINT32_MAX if a pending range contains it.
   uint32_t AddMemexportReadbackRange(uint32_t address, uint32_t size);
   void AddResolveReadback(uint32_t address, uint32_t length, uint64_t key,
-                          uint32_t buffer_index);
+                          uint32_t buffer_index, bool watch);
+
+  bool IsResolveReadbackAwaitPending() const {
+    for (const ResolveReadback& resolve : resolve_readback_pending_) {
+      if (!resolve.watch) {
+        return true;
+      }
+    }
+
+    return false;
+  }
 
   void ClearReadback() {
     memexport_readback_pending_.clear();
@@ -294,6 +306,47 @@ class CommandProcessor {
   std::vector<MemexportReadbackRange> memexport_readback_pending_;
   uint32_t memexport_readback_pending_size_ = 0;
   std::vector<ResolveReadback> resolve_readback_pending_;
+
+  // Watched resolves in order, copied by whichever thread faults. Under the
+  // global critical region, which is never held while waiting for another
+  // thread.
+  std::vector<ResolveReadback> resolve_readback_watched_;
+  void* resolve_read_watch_callback_handle_ = nullptr;
+  // Resolves left to copy at the sync point before a key the CPU read is
+  // watched again. Under the global critical region.
+  std::unordered_map<uint64_t, uint32_t> resolve_read_watch_skips_;
+  void WatchPendingResolveReadbacks(uint64_t submission);
+  // Called from any thread under the global critical region, so it must not
+  // need the GPU thread.
+  virtual void CopyWatchedResolveToGuest(const ResolveReadback& resolve) {}
+  // Returns the range copied, {0, 0} if none. accessed is whether the CPU, not
+  // the GPU thread, is accessing it.
+  std::pair<uint32_t, uint32_t> DeliverWatchedResolves(uint32_t address,
+                                                       uint32_t length,
+                                                       bool accessed = false);
+
+  void DeliverWatchedResolvesBeforeWrite(uint32_t address, uint32_t length) {
+    if (resolve_readback_watched_.empty()) {
+      return;
+    }
+
+    auto global_lock = global_critical_region::Acquire();
+    DeliverWatchedResolves(address, length);
+  }
+
+  uint32_t GetWatchedResolveBufferIndex(uint64_t key) const {
+    for (const ResolveReadback& resolve : resolve_readback_watched_) {
+      if (resolve.key == key) {
+        return resolve.buffer_index;
+      }
+    }
+
+    return UINT32_MAX;
+  }
+
+  void ShutdownResolveReadWatch();
+  static std::pair<uint32_t, uint32_t> ResolveReadWatchCallbackThunk(
+      void* context, uint32_t physical_address_start, uint32_t length);
 
   virtual void WriteRegister(uint32_t index, uint32_t value);
 

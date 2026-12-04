@@ -370,6 +370,28 @@ class PhysicalHeap : public BaseHeap {
 
   uint32_t GetPhysicalAddress(uint32_t address) const;
 
+  bool PhysicalRangeToSystemPages(uint32_t physical_address, uint32_t length,
+                                  uint32_t& system_page_first_out,
+                                  uint32_t& system_page_last_out) const;
+  void SystemPagesToPhysicalRange(uint32_t system_page_first,
+                                  uint32_t system_page_last,
+                                  uint32_t& physical_address_out,
+                                  uint32_t& length_out) const;
+  bool AnySystemPageReadWatched(uint32_t system_page_first,
+                                uint32_t system_page_last) const;
+  void UnwatchReadSystemPages(uint32_t system_page_first,
+                              uint32_t system_page_last);
+
+  void UnwatchReadPhysicalRange(uint32_t physical_address, uint32_t length) {
+    uint32_t system_page_first, system_page_last;
+
+    if (PhysicalRangeToSystemPages(physical_address, length, system_page_first,
+                                   system_page_last) &&
+        AnySystemPageReadWatched(system_page_first, system_page_last)) {
+      UnwatchReadSystemPages(system_page_first, system_page_last);
+    }
+  }
+
   uint32_t SystemPagenumToGuestPagenum(uint32_t num) const {
     return ((num << system_page_shift_) - host_address_offset()) >>
            page_size_shift_;
@@ -427,6 +449,9 @@ class PhysicalHeap : public BaseHeap {
     // Whether the first access of each page triggers read callbacks. These
     // pages are protected no-access. The watch is one-shot, cleared on access.
     uint64_t notify_on_read = 0;
+    // Read-watched pages not allocated in this view, made read-write when
+    // unwatched.
+    uint64_t read_watch_alias = 0;
   };
   // Protected by global_critical_region. Flags for each 64 system pages,
   // interleaved as blocks, so bit scan can be used to quickly extract ranges.
@@ -606,14 +631,11 @@ class Memory {
   // RegisterPhysicalMemoryInvalidationCallback.
   void UnregisterPhysicalMemoryInvalidationCallback(void* callback_handle);
 
-  // Called on the first CPU access of a page armed as a read watch (via
-  // EnablePhysicalMemoryAccessCallbacks with data providers). The page is
-  // downgraded and unwatched right after, so it fires once per arm. Must be
-  // lightweight and non-blocking. It runs in the fault handler under the global
-  // critical region.
-  typedef void (*PhysicalMemoryReadCallback)(void* context_ptr,
-                                             uint32_t physical_address_start,
-                                             uint32_t length);
+  // Called on a read-watched page's first access and before a write to one
+  // lands. Returns the range it provided, which is unwatched too. Runs in the
+  // fault handler, so it may wait for the GPU but not the GPU thread.
+  typedef std::pair<uint32_t, uint32_t> (*PhysicalMemoryReadCallback)(
+      void* context_ptr, uint32_t physical_address_start, uint32_t length);
   void* RegisterPhysicalMemoryReadCallback(PhysicalMemoryReadCallback callback,
                                            void* callback_context);
   void UnregisterPhysicalMemoryReadCallback(void* callback_handle);
@@ -623,6 +645,9 @@ class Memory {
   void EnablePhysicalMemoryAccessCallbacks(
       uint32_t physical_address, uint32_t length,
       bool enable_invalidation_notifications, bool enable_data_providers);
+
+  // Must be called under the global critical region.
+  void UnwatchPhysicalMemoryReads(uint32_t physical_address, uint32_t length);
 
   // Forces triggering of watch callbacks for a virtual address range if pages
   // are watched there and unwatching them. Returns whether any page was
