@@ -97,7 +97,8 @@ DEFINE_string(
     "Controls CPU readback of render-to-texture resolve results.\n"
     " fast: Read from previous frame (1 frame delay, no GPU stall, slight "
     "performance hit)\n"
-    " full: Wait for GPU to finish (accurate but slow, GPU-CPU sync stall)\n"
+    " full: Wait for the GPU at the guest's next sync point (fence, interrupt "
+    "or swap), then copy (accurate, one GPU-CPU stall per sync point)\n"
     " none: Disable readback completely (some games render better without it)",
     "GPU");
 

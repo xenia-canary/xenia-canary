@@ -3575,24 +3575,12 @@ bool VulkanCommandProcessor::IssueCopy() {
           shared_memory_->buffer(), rb.buffers[write_index], 1, &copy_region);
     }
 
-    if (readback_mode != ReadbackResolveMode::kFast) {
-      // Wait for GPU to finish (accurate but slow)
-      if (!AwaitAllQueueOperationsCompletion()) {
-        XELOGE(
-            "VulkanCommandProcessor: Failed to complete queue operations for "
-            "resolve readback");
-        return true;
-      }
-    } else if (read_cache_miss) {
-      // Delayed sync, but the previous buffer doesn't exist - use the current
-      // buffer with a sync as a fallback.
-      read_index = write_index;
-      if (!AwaitAllQueueOperationsCompletion()) {
-        XELOGE(
-            "VulkanCommandProcessor: Failed to complete queue operations for "
-            "resolve readback fallback");
-        return true;
-      }
+    if (readback_mode != ReadbackResolveMode::kFast || read_cache_miss) {
+      // Copied at the guest's next sync point. Fast falls back to this when
+      // there's no previous resolve to the same place.
+      AddResolveReadback(written_address, readback_length, resolve_key,
+                         write_index);
+      return true;
     }
 
     if (rb.buffers[read_index] != VK_NULL_HANDLE &&
