@@ -8,10 +8,11 @@ Run with --help or no arguments for possible commands.
 """
 from datetime import datetime
 from multiprocessing import Pool
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import partial
 from argparse import ArgumentParser, ArgumentTypeError
 from glob import glob
-from json import loads as jsonloads
+from json import dump as jsondump, load as jsonload, loads as jsonloads
 import os
 from re import findall as re_findall
 from re import fullmatch as re_fullmatch
@@ -1001,6 +1002,45 @@ def get_clang_tidy_binary():
     print_error("clang-tidy is not on PATH. On Linux, xb setup installs it.")
 
     return None
+
+
+def write_single_config_compile_database(build_dir, config="Debug"):
+    """Writes a copy of the compile database with one entry per source file.
+
+    Ninja Multi-Config lists every file once per configuration, and clang-tidy
+    checks every entry that matches a file, so each file would be checked
+    once per configuration.
+
+    Args:
+      build_dir: Build directory holding compile_commands.json.
+      config: Configuration whose entries to keep. Files without one keep
+        their first entry.
+
+    Returns:
+      The directory holding the new compile_commands.json, or None if the
+      build directory has no compile database.
+    """
+    source_path = os.path.join(build_dir, "compile_commands.json")
+    if not os.path.isfile(source_path):
+        return None
+
+    with open(source_path, "r", encoding="utf-8") as f:
+        entries = jsonload(f)
+
+    config_dir = os.sep + config + os.sep
+    by_file = {}
+    for entry in entries:
+        if (entry["file"] not in by_file or
+                config_dir in os.path.normpath(entry.get("output", ""))):
+            by_file[entry["file"]] = entry
+
+    tidy_dir = os.path.join(build_dir, "tidy")
+    os.makedirs(tidy_dir, exist_ok=True)
+    with open(os.path.join(tidy_dir, "compile_commands.json"), "w",
+              encoding="utf-8") as f:
+        jsondump(list(by_file.values()), f, indent=2)
+
+    return tidy_dir
 
 
 def normalize_target_arch(value):
@@ -2255,6 +2295,12 @@ class TidyCommand(Command):
         self.parser.add_argument(
             "--fix", action="store_true",
             help="Applies suggested fixes, where possible.")
+        self.parser.add_argument(
+            "-j", "--jobs", type=int, default=os.cpu_count() or 1,
+            help="Number of files to check at once (default: all CPU cores).")
+        self.parser.add_argument(
+            "files", nargs="*",
+            help="Source files to check (default: every .cc file under src).")
 
     def execute(self, args, pass_args, cwd):
         clang_tidy = get_clang_tidy_binary()
@@ -2268,33 +2314,69 @@ class TidyCommand(Command):
         if ret:
             print_error("cmake configure failed.")
             return ret
-        build_dir = get_build_dir()
+        database_dir = write_single_config_compile_database(get_build_dir())
+        if not database_dir:
+            print_error("cmake didn't write compile_commands.json.")
+            return 1
 
-        all_files = [file_path for file_path in find_xenia_source_files()
-                     if not file_path.endswith("_test.cc")]
-        # Tidy only likes .cc files.
-        all_files = [file_path for file_path in all_files
-                     if file_path.endswith(".cc")]
+        # On Windows the database holds cl.exe commands. Flags such as /GL and
+        # /MP do nothing under clang, which reports them as errors, and files
+        # with errors get no fixes. MSVC's offsetof is a reinterpret_cast that
+        # clang can't evaluate in static_assert or template arguments, so use
+        # the builtin one.
+        extra_args = []
+        if sys.platform == "win32":
+            extra_args = [
+                "--extra-arg=-Wno-unused-command-line-argument",
+                "--extra-arg=-D_CRT_USE_BUILTIN_OFFSETOF",
+            ]
 
+        if args["files"]:
+            missing = [file_path for file_path in args["files"]
+                       if not os.path.isfile(file_path)]
+            if missing:
+                print_error(f"Not found: {' '.join(missing)}")
+                return 1
+            all_files = [os.path.normpath(file_path)
+                         for file_path in args["files"]]
+        else:
+            # Tidy only likes .cc files.
+            all_files = [file_path for file_path in find_xenia_source_files()
+                         if file_path.endswith(".cc") and
+                         not file_path.endswith("_test.cc")]
+
+        # The checks come from .clang-tidy in the repository root.
+        command = [clang_tidy, "-p", database_dir, *extra_args]
+        if args["fix"]:
+            command.append("-fix")
+
+        # Safe with --fix only because .clang-tidy sets no HeaderFilterRegex,
+        # so no two runs fix the same header.
+        jobs = max(1, args["jobs"])
+
+        def run_tidy(file):
+            result = subprocess.run([*command, file], stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True,
+                                    errors="replace")
+            return result.returncode, result.stdout
+
+        # Output is printed per file once it finishes, so runs don't interleave.
         any_errors = False
-        for file in all_files:
-            print(f"- clang-tidy {file}")
-            ret = shell_call([
-                clang_tidy,
-                "-p", build_dir,
-                "-checks=" + ",".join([
-                    "clang-analyzer-*",
-                    "google-*",
-                    "misc-*",
-                    "modernize-*"
-                    # TODO(benvanik): pick the ones we want - some are silly.
-                    # "readability-*",
-                ]),
-                ] + (["-fix"] if args["fix"] else []) + [
-                    file,
-                ], throw_on_error=False)
-            if ret:
-                any_errors = True
+        with ThreadPoolExecutor(max_workers=jobs) as executor:
+            futures = {executor.submit(run_tidy, file): file
+                       for file in all_files}
+            try:
+                for done, future in enumerate(as_completed(futures), 1):
+                    ret, output = future.result()
+                    print(f"- [{done}/{len(all_files)}] clang-tidy "
+                          f"{futures[future]}", flush=True)
+                    if output:
+                        print(output.rstrip(), flush=True)
+                    if ret:
+                        any_errors = True
+            except KeyboardInterrupt:
+                executor.shutdown(wait=False, cancel_futures=True)
+                raise
 
         if any_errors:
             print("\nERROR: 1+ clang-tidy calls failed.")
