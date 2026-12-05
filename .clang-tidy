@@ -1,0 +1,24 @@
+---
+# Only checks whose fixes are safe to apply across the whole tree. Left out:
+#   misc-include-cleaner                drops headers other platforms need
+#   misc-const-correctness              writes `int const`
+#   misc-use-internal-linkage           marks file-level code static
+#   modernize-use-trailing-return-type  not Google style
+#   google-readability-casting          deletes casts that copy bit-fields
+#                                       and volatile values
+Checks: >
+  -*,
+  clang-analyzer-*,
+  modernize-deprecated-headers,
+  modernize-redundant-void-arg,
+  modernize-use-bool-literals,
+  modernize-use-equals-default,
+  modernize-use-equals-delete,
+  modernize-use-nullptr,
+  modernize-use-override
+# Fixes follow .clang-format, so `xb lint` accepts them.
+FormatStyle: file
+CheckOptions:
+  # Google style doesn't put override on destructors.
+  modernize-use-override.IgnoreDestructors: true
+...
