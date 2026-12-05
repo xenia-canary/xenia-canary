@@ -1427,6 +1427,9 @@ class BaseBuildCommand(Command):
         self.parser.add_argument(
             "--target-arch", type=normalize_target_arch, default=None,
             help="Target architecture (arm64/aarch64, x64/amd64/x86_64/x86).")
+        self.parser.add_argument(
+            "-j", "--jobs", type=int, default=None, metavar="N",
+            help="Number of parallel build jobs (default: build tool's default).")
 
     def execute(self, args, pass_args, cwd):
         config = args["config"].title()
@@ -1457,6 +1460,8 @@ class BaseBuildCommand(Command):
                 build_args += ["--target", target]
         if args["force"]:
             build_args += ["--clean-first"]
+        if args["jobs"] is not None:
+            build_args += ["--parallel", str(args["jobs"])]
         result = subprocess.call(build_args + pass_args)
         if result != 0:
             print_error("Build failed with one or more errors.")
