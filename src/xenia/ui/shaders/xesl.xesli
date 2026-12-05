@@ -684,6 +684,7 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
   #define texture_2d_xe texture2D
   #define texture_2d_ms_xe texture2DMS
   #define sampler_2d_xe sampler2D
+  #define sampler_3d_xe sampler3D
   #define image_2d_xe image2D
   #define image_format_rgb10_a2_xe rgb10_a2
   #define image_format_rgba16f_xe rgba16f
@@ -711,6 +712,8 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
   #define sample_sep_lod_2d_xe(texture_name, sampler_name, position, lod) \
       textureLod(sampler2D(texture_name, sampler_name), position, lod)
   #define sample_comb_lod_2d_xe(texture_sampler_name, position, lod) \
+      textureLod(texture_sampler_name, position, lod)
+  #define sample_comb_lod_3d_xe(texture_sampler_name, position, lod) \
       textureLod(texture_sampler_name, position, lod)
   #define gather_sep_2d_r_xe(texture_name, sampler_name, position) \
       textureGather(sampler2D(texture_name, sampler_name), position, 0)
