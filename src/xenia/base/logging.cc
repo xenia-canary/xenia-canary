@@ -85,7 +85,9 @@ thread_local char thread_log_buffer_[64_KiB];
 
 FileLogSink::~FileLogSink() {
   if (file_) {
+    WriteBuffer();
     fflush(file_);
+
     if (owns_file_) {
       fclose(file_);
     }
@@ -93,15 +95,35 @@ FileLogSink::~FileLogSink() {
 }
 
 void FileLogSink::Write(const char* buf, size_t size) {
-  if (file_) {
-    fwrite(buf, 1, size, file_);
+  if (!file_) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(buffer_mutex_);
+  buffer_.append(buf, size);
+
+  if (buffer_.size() >= kBufferSize) {
+    WriteBuffer();
   }
 }
 
 void FileLogSink::Flush() {
-  if (file_) {
-    fflush(file_);
+  if (!file_) {
+    return;
   }
+
+  std::lock_guard<std::mutex> lock(buffer_mutex_);
+  WriteBuffer();
+  fflush(file_);
+}
+
+void FileLogSink::WriteBuffer() {
+  if (buffer_.empty()) {
+    return;
+  }
+
+  fwrite(buffer_.data(), 1, buffer_.size(), file_);
+  buffer_.clear();
 }
 
 void DebugPrintLogSink::Write(const char* buf, size_t size) {
