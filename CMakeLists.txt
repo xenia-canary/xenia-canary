@@ -90,6 +90,9 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # Include helpers
 include(cmake/XeniaHelpers.cmake)
 
+# Generate version.h (git branch/commit) in the build directory
+include(cmake/XeniaVersion.cmake)
+
 # Global include directories (these apply to all targets via directory scope)
 include_directories(
   ${PROJECT_SOURCE_DIR}
