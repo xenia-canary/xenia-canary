@@ -638,7 +638,7 @@ LINUX_DEPENDENCIES = {
     ],
     "dnf": [
         "gcc-c++", "make", "pkgconf-pkg-config", "cmake", "ninja-build",
-        "clang", "lld", "llvm", "compiler-rt",
+        "clang", "lld", "llvm", "compiler-rt", "clang-tools-extra",
         "libcxx-devel", "libcxxabi-devel", "gtk3-devel", "lz4-devel",
         "systemd-devel", "alsa-lib-devel", "pulseaudio-libs-devel",
         "pipewire-devel", "vulkan-loader-devel", "libX11-devel",
@@ -659,9 +659,9 @@ LINUX_DEPENDENCIES = {
 # current LLVM, which is in the lists above.
 LINUX_APT_LLVM_PACKAGES = [
     f"clang-{LINUX_LLVM_VERSION}", f"lld-{LINUX_LLVM_VERSION}",
-    f"llvm-{LINUX_LLVM_VERSION}",
+    f"llvm-{LINUX_LLVM_VERSION}", f"clang-tidy-{LINUX_LLVM_VERSION}",
 ]
-LINUX_APT_LLVM_FALLBACK_PACKAGES = ["clang", "lld", "llvm"]
+LINUX_APT_LLVM_FALLBACK_PACKAGES = ["clang", "lld", "llvm", "clang-tidy"]
 
 # Oldest SPIRV-Tools version that can compile the shaders, as (major, minor).
 LINUX_MIN_SPIRV_TOOLS_VERSION = (2026, 1)
@@ -975,6 +975,32 @@ def get_clang_format_binary():
 
     print_error(f"clang-format {clang_format_version_min} or newer is not on PATH")
     sys.exit(1)
+
+
+def get_clang_tidy_binary():
+    """Finds a clang-tidy binary.
+
+    Returns:
+      A path to the clang-tidy executable, or None if none is found.
+    """
+    for name in (f"clang-tidy-{LINUX_LLVM_VERSION}", "clang-tidy"):
+        binary = get_bin(name)
+        if binary:
+            return binary
+    if sys.platform == "win32":
+        install_dirs = [os.path.join(os.environ["ProgramFiles"], "LLVM")]
+        if "VCINSTALLDIR" in os.environ:
+            llvm_arch = "arm64" if is_arm() else "x64"
+            install_dirs.insert(0, os.path.join(
+                os.environ["VCINSTALLDIR"], "Tools", "Llvm", llvm_arch))
+        for install_dir in install_dirs:
+            binary = os.path.join(install_dir, "bin", "clang-tidy.exe")
+            if os.path.isfile(binary):
+                return binary
+
+    print_error("clang-tidy is not on PATH. On Linux, xb setup installs it.")
+
+    return None
 
 
 def normalize_target_arch(value):
@@ -2231,17 +2257,18 @@ class TidyCommand(Command):
             help="Applies suggested fixes, where possible.")
 
     def execute(self, args, pass_args, cwd):
-        # Run cmake configure to generate compile_commands.json for clang-tidy.
-        # Use Ninja generator which produces compile_commands.json by default.
-        run_cmake_configure()
+        clang_tidy = get_clang_tidy_binary()
+        if not clang_tidy:
+            return 1
 
-        if sys.platform == "darwin":
-            platform_name = "darwin"
-        elif sys.platform == "win32":
-            platform_name = "windows"
-        else:
-            platform_name = "linux"
-        tool_root = f"build/llvm_tools/debug_{platform_name}"
+        # clang-tidy reads the compile flags from compile_commands.json, which
+        # CMake writes to the build directory when asked to.
+        ret = run_cmake_configure(
+            extra_args=["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"])
+        if ret:
+            print_error("cmake configure failed.")
+            return ret
+        build_dir = get_build_dir()
 
         all_files = [file_path for file_path in find_xenia_source_files()
                      if not file_path.endswith("_test.cc")]
@@ -2253,8 +2280,8 @@ class TidyCommand(Command):
         for file in all_files:
             print(f"- clang-tidy {file}")
             ret = shell_call([
-                "clang-tidy",
-                "-p", tool_root,
+                clang_tidy,
+                "-p", build_dir,
                 "-checks=" + ",".join([
                     "clang-analyzer-*",
                     "google-*",
