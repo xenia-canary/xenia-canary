@@ -139,6 +139,11 @@ class Emulator {
 
   void ShowCrashDialog(ui::CrashReport report);
 
+  // For crashes where ImGui can't be drawn anymore, such as a host GPU loss.
+  // Blocks until the dialog is closed. Returns false without showing anything
+  // if there's no display window.
+  bool ShowNativeCrashDialog(ui::CrashReport report);
+
   // Guest memory system modelling the RAM (both virtual and physical) of the
   // system.
   Memory* memory() const { return memory_.get(); }
@@ -359,6 +364,8 @@ class Emulator {
   static void SetPersistentEmulatorFlags(uint64_t new_flags);
   static bool ExceptionCallbackThunk(Exception* ex, void* data);
   bool ExceptionCallback(Exception* ex);
+
+  void AddCrashReportContext(ui::CrashReport& report);
 
   void AddGameConfigLoadCallback(GameConfigLoadCallback* callback);
   void RemoveGameConfigLoadCallback(GameConfigLoadCallback* callback);

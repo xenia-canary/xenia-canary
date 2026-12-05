@@ -10,7 +10,9 @@
 #include "xenia/gpu/graphics_system.h"
 
 #include <charconv>
+#include <cstdlib>
 
+#include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/byte_stream.h"
 #include "xenia/base/clock.h"
 #include "xenia/base/logging.h"
@@ -19,10 +21,12 @@
 #include "xenia/base/threading.h"
 #include "xenia/base/utf8.h"
 #include "xenia/config.h"
+#include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
 #include "xenia/gpu/gpu_flags.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/ui/graphics_provider.h"
+#include "xenia/ui/imgui_crash_dialog.h"
 #include "xenia/ui/window.h"
 #include "xenia/ui/windowed_app_context.h"
 
@@ -91,7 +95,8 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
       app_context_->CallInUIThreadSynchronous([this]() {
         presenter_ = provider_->CreatePresenter(
             [this](bool is_responsible, bool statically_from_ui_thread) {
-              OnHostGpuLossFromAnyThread(is_responsible);
+              OnHostGpuLossFromAnyThread(is_responsible,
+                                         "Lost while presenting");
             });
       });
     } else {
@@ -99,7 +104,7 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
       // image.
       presenter_ = provider_->CreatePresenter(
           [this](bool is_responsible, bool statically_from_ui_thread) {
-            OnHostGpuLossFromAnyThread(is_responsible);
+            OnHostGpuLossFromAnyThread(is_responsible, "Lost while presenting");
           });
     }
 
@@ -333,8 +338,8 @@ void GraphicsSystem::Shutdown() {
   provider_.reset();
 }
 
-void GraphicsSystem::OnHostGpuLossFromAnyThread(
-    [[maybe_unused]] bool is_responsible) {
+void GraphicsSystem::OnHostGpuLossFromAnyThread(bool is_responsible,
+                                                std::string_view reason) {
   // TODO(Triang3l): Somehow gain exclusive ownership of the Provider (may be
   // used by the command processor, the presenter, and possibly anything else,
   // it's considered free-threaded, except for lifetime management which will be
@@ -351,7 +356,39 @@ void GraphicsSystem::OnHostGpuLossFromAnyThread(
 
   config::SaveConfig();
 
-  xe::FatalError("Graphics device lost (probably due to an internal error)");
+  constexpr std::string_view kMessage =
+      "Graphics device lost (probably due to an internal error)";
+
+  XELOGE("{} - backend {}, {}{}", kMessage, name(),
+         is_responsible ? "caused by Xenia" : "caused externally",
+         reason.empty() ? std::string() : fmt::format(", {}", reason));
+  FlushLog();
+
+  // ImGui is drawn on the lost device, so the usual crash dialog can't be
+  // shown. Fall back to the plain message box if there's no window.
+  Emulator* emulator = kernel_state_ ? kernel_state_->emulator() : nullptr;
+
+  if (emulator) {
+    ui::CrashReport report;
+    report.heading = "The graphics device was lost";
+    report.description =
+        "The graphics device stopped responding. This is likely caused by a "
+        "GPU driver crash.\n"
+        "Copy the details or attach the log when reporting this crash.";
+
+    report.details.emplace_back("Backend", name());
+
+    if (!reason.empty()) {
+      report.details.emplace_back("Reason", std::string(reason));
+    }
+
+    if (emulator->ShowNativeCrashDialog(std::move(report))) {
+      ShutdownLogging();
+      std::exit(EXIT_FAILURE);
+    }
+  }
+
+  xe::FatalError(kMessage);
 }
 
 uint32_t GraphicsSystem::ReadRegisterThunk(void* ppc_context,

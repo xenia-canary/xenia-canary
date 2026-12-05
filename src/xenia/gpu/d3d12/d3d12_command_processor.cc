@@ -3744,6 +3744,32 @@ void D3D12CommandProcessor::CheckSubmissionCompletion(
   PumpPendingRetire();
 }
 
+static std::string DescribeDeviceRemovedReason(HRESULT reason) {
+  const char* name;
+
+  switch (reason) {
+    case DXGI_ERROR_DEVICE_HUNG:
+      name = "DXGI_ERROR_DEVICE_HUNG";
+      break;
+    case DXGI_ERROR_DEVICE_REMOVED:
+      name = "DXGI_ERROR_DEVICE_REMOVED";
+      break;
+    case DXGI_ERROR_DEVICE_RESET:
+      name = "DXGI_ERROR_DEVICE_RESET";
+      break;
+    case DXGI_ERROR_DRIVER_INTERNAL_ERROR:
+      name = "DXGI_ERROR_DRIVER_INTERNAL_ERROR";
+      break;
+    case DXGI_ERROR_INVALID_CALL:
+      name = "DXGI_ERROR_INVALID_CALL";
+      break;
+    default:
+      return fmt::format("0x{:08X}", static_cast<uint32_t>(reason));
+  }
+
+  return fmt::format("{} (0x{:08X})", name, static_cast<uint32_t>(reason));
+}
+
 bool D3D12CommandProcessor::BeginSubmission(bool is_guest_command) {
 #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
   SCOPE_profile_cpu_f("gpu");
@@ -3763,8 +3789,9 @@ bool D3D12CommandProcessor::BeginSubmission(bool is_guest_command) {
   HRESULT device_removed_reason = device->GetDeviceRemovedReason();
   if (FAILED(device_removed_reason)) {
     device_removed_ = true;
-    graphics_system_->OnHostGpuLossFromAnyThread(device_removed_reason !=
-                                                 DXGI_ERROR_DEVICE_REMOVED);
+    graphics_system_->OnHostGpuLossFromAnyThread(
+        device_removed_reason != DXGI_ERROR_DEVICE_REMOVED,
+        DescribeDeviceRemovedReason(device_removed_reason));
     return false;
   }
 

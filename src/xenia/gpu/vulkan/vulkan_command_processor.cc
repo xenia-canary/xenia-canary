@@ -4300,7 +4300,8 @@ void VulkanCommandProcessor::CheckSubmissionCompletionAndDeviceLoss(
 
   if (vulkan_device->IsLost()) {
     device_lost_ = true;
-    graphics_system_->OnHostGpuLossFromAnyThread(true);
+    graphics_system_->OnHostGpuLossFromAnyThread(
+        true, "VK_ERROR_DEVICE_LOST while awaiting a submission");
     return;
   }
 
@@ -4729,7 +4730,9 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
              vk::to_string(vk::Result(submit_result)));
       if (vulkan_device->IsLost() && !device_lost_) {
         device_lost_ = true;
-        graphics_system_->OnHostGpuLossFromAnyThread(true);
+        graphics_system_->OnHostGpuLossFromAnyThread(
+            true, fmt::format("{} while submitting",
+                              vk::to_string(vk::Result(submit_result))));
       }
       return false;
     }

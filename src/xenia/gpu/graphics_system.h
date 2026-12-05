@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "xenia/cpu/processor.h"
@@ -55,8 +56,9 @@ class GraphicsSystem {
   virtual void Shutdown();
 
   // May be called from any thread any number of times, even during recovery
-  // from a device loss.
-  void OnHostGpuLossFromAnyThread(bool is_responsible);
+  // from a device loss. The reason, if known, is shown in the crash dialog.
+  void OnHostGpuLossFromAnyThread(bool is_responsible,
+                                  std::string_view reason = {});
 
   RegisterFile* register_file() { return register_file_; }
   CommandProcessor* command_processor() const {

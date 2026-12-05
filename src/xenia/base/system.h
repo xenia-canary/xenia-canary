@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "xenia/base/platform.h"
 #include "xenia/base/string.h"
@@ -58,6 +59,16 @@ enum class SimpleMessageBoxType {
 
 // This is expected to block the caller until the message box is closed.
 void ShowSimpleMessageBox(SimpleMessageBoxType type, std::string_view message);
+
+#if XE_PLATFORM_GNU_LINUX
+// Blocking message box with the buttons given, shown left to right. Enter,
+// Escape and closing the message box press the default button. Returns the
+// index of the button pressed, or -1 if no message box could be shown.
+int ShowMessageBox(SimpleMessageBoxType type, std::string_view title,
+                   std::string_view message,
+                   const std::vector<std::string>& buttons,
+                   size_t default_button);
+#endif
 
 }  // namespace xe
 

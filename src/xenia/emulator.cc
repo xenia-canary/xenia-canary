@@ -54,6 +54,7 @@
 #include "xenia/ui/imgui_dialog.h"
 #include "xenia/ui/imgui_drawer.h"
 #include "xenia/ui/imgui_host_notification.h"
+#include "xenia/ui/native_crash_dialog.h"
 #include "xenia/ui/window.h"
 #include "xenia/ui/windowed_app_context.h"
 #include "xenia/vfs/device.h"
@@ -1479,11 +1480,7 @@ static std::string FormatCrashDump(kernel::XThread* thread,
   return dump;
 }
 
-void Emulator::ShowCrashDialog(ui::CrashReport report) {
-  if (!display_window_ || !imgui_drawer_) {
-    return;
-  }
-
+void Emulator::AddCrashReportContext(ui::CrashReport& report) {
   std::vector<std::pair<std::string, std::string>> title_details;
 
   if (is_title_open()) {
@@ -1518,10 +1515,31 @@ void Emulator::ShowCrashDialog(ui::CrashReport report) {
   report.details.emplace_back("Xenia build", XE_BUILD_BRANCH
                               "@" XE_BUILD_COMMIT_SHORT " on " XE_BUILD_DATE);
   report.details.emplace_back("Platform", xe::GetPlatformDescription());
+}
+
+void Emulator::ShowCrashDialog(ui::CrashReport report) {
+  if (!display_window_ || !imgui_drawer_) {
+    return;
+  }
+
+  AddCrashReportContext(report);
 
   display_window_->app_context().CallInUIThreadSynchronous([this, &report]() {
     xe::ui::ShowCrashDialog(imgui_drawer_, std::move(report));
   });
+}
+
+bool Emulator::ShowNativeCrashDialog(ui::CrashReport report) {
+  if (!display_window_) {
+    return false;
+  }
+
+  AddCrashReportContext(report);
+
+  // Shown on the calling thread, as the UI thread may be blocked waiting on
+  // whatever crashed.
+  xe::ui::ShowNativeCrashDialog(report, display_window_);
+  return true;
 }
 
 bool Emulator::ExceptionCallbackThunk(Exception* ex, void* data) {
