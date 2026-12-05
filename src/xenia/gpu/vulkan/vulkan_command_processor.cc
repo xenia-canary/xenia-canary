@@ -1206,6 +1206,28 @@ bool VulkanCommandProcessor::SetupContext() {
 void VulkanCommandProcessor::ShutdownContext() {
   AwaitAllQueueOperationsCompletion();
 
+  ShutdownResolveReadWatch();
+
+  {
+    const ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+    const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+    const VkDevice device = vulkan_device->device();
+
+    for (const std::pair<uint64_t, VkFence>& watch_fence :
+         resolve_watch_fences_) {
+      dfn.vkWaitForFences(device, 1, &watch_fence.second, VK_TRUE, UINT64_MAX);
+      dfn.vkDestroyFence(device, watch_fence.second, nullptr);
+    }
+
+    resolve_watch_fences_.clear();
+
+    for (VkFence fence : resolve_watch_free_fences_) {
+      dfn.vkDestroyFence(device, fence, nullptr);
+    }
+
+    resolve_watch_free_fences_.clear();
+  }
+
   ShutdownQueryResources();
   host_query_pool_.reset();
 
@@ -2510,6 +2532,30 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                           regs.Get<reg::SQ_CONTEXT_MISC>(), ps_param_gen_pos))
                    : 0;
 
+  // Any readback flush needs a wait, so it's done before the draw's commands
+  // are recorded.
+  FlushReadbackBeforeDraw(*shared_memory_, true);
+  uint32_t memexport_total_size = 0;
+  bool memexport_readback = false;
+
+  if (GetGPUSetting(GPUSetting::ReadbackMemexport)) {
+    for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
+      memexport_total_size += memexport_range.size_bytes;
+    }
+
+    if (memexport_total_size != 0) {
+      if (!MemexportReadbackFits(memexport_total_size,
+                                 memexport_readback_buffer_size_ / 2)) {
+        FlushReadbackIfPending();
+        // Nothing is pending, so a new buffer loses nothing.
+        RequestReadbackBuffer(memexport_total_size * 2);
+      }
+
+      memexport_readback = MemexportReadbackFits(
+          memexport_total_size, memexport_readback_buffer_size_ / 2);
+    }
+  }
+
   PrimitiveProcessor::ProcessingResult primitive_processing_result;
   SpirvShaderTranslator::Modification vertex_shader_modification;
   SpirvShaderTranslator::Modification pixel_shader_modification;
@@ -3004,38 +3050,32 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                  memexport_range_base_bytes + memexport_range.size_bytes);
   }
 
-  // Snapshot the export ranges before the draw so the readback after it only
-  // copies the bytes the shaders actually changed. Copying the whole range
-  // back would overwrite anything the CPU wrote there while the draw was in
-  // flight, since the ranges are usually much larger than what gets exported.
-  // The first half of the readback buffer holds the snapshot, the second half
-  // the result.
-  uint32_t memexport_total_size = 0;
-  bool memexport_snapshot_taken = false;
-  if (GetGPUSetting(GPUSetting::ReadbackMemexport)) {
+  // Snapshot the export ranges so the readback only copies the bytes the
+  // shaders changed, not over what the CPU wrote while the draw was in flight.
+  if (memexport_readback) {
+    bool barriers_submitted = false;
+
     for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
-      memexport_total_size += memexport_range.size_bytes;
-    }
-    if (memexport_total_size != 0) {
-      VkBuffer readback_buffer =
-          RequestReadbackBuffer(memexport_total_size * 2);
-      if (readback_buffer != VK_NULL_HANDLE) {
+      uint32_t snapshot_offset = AddMemexportReadbackRange(
+          memexport_range.base_address_dwords << 2, memexport_range.size_bytes);
+
+      if (snapshot_offset == UINT32_MAX) {
+        continue;
+      }
+
+      if (!barriers_submitted) {
         shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
         SubmitBarriers(true);
-        VkBuffer shared_memory_buffer = shared_memory_->buffer();
-        uint32_t readback_buffer_offset = 0;
-        for (const draw_util::MemExportRange& memexport_range :
-             memexport_ranges_) {
-          VkBufferCopy copy_region = {};
-          copy_region.srcOffset = memexport_range.base_address_dwords << 2;
-          copy_region.dstOffset = readback_buffer_offset;
-          copy_region.size = memexport_range.size_bytes;
-          deferred_command_buffer_.CmdVkCopyBuffer(
-              shared_memory_buffer, readback_buffer, 1, &copy_region);
-          readback_buffer_offset += memexport_range.size_bytes;
-        }
-        memexport_snapshot_taken = true;
+        barriers_submitted = true;
       }
+
+      VkBufferCopy copy_region = {};
+      copy_region.srcOffset = memexport_range.base_address_dwords << 2;
+      copy_region.dstOffset = snapshot_offset;
+      copy_region.size = memexport_range.size_bytes;
+      deferred_command_buffer_.CmdVkCopyBuffer(shared_memory_->buffer(),
+                                               memexport_readback_buffer_, 1,
+                                               &copy_region);
     }
   }
 
@@ -3132,80 +3172,6 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                                       memexport_range.size_bytes);
   }
 
-  // CPU readback for memexport data (if enabled).
-  if (memexport_snapshot_taken) {
-    VkBuffer readback_buffer = RequestReadbackBuffer(memexport_total_size * 2);
-    if (readback_buffer != VK_NULL_HANDLE) {
-      const ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
-      const ui::vulkan::VulkanDevice::Functions& dfn =
-          vulkan_device->functions();
-      const VkDevice device = vulkan_device->device();
-
-      VkBuffer shared_memory_buffer = shared_memory_->buffer();
-
-      // Ensure shared memory is ready for transfer, outside the render pass.
-      shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
-      SubmitBarriers(true);
-
-      // Copy each memexport range to the second half of the readback buffer.
-      uint32_t readback_buffer_offset = memexport_total_size;
-      for (const draw_util::MemExportRange& memexport_range :
-           memexport_ranges_) {
-        VkBufferCopy copy_region = {};
-        copy_region.srcOffset = memexport_range.base_address_dwords << 2;
-        copy_region.dstOffset = readback_buffer_offset;
-        copy_region.size = memexport_range.size_bytes;
-
-        deferred_command_buffer_.CmdVkCopyBuffer(
-            shared_memory_buffer, readback_buffer, 1, &copy_region);
-
-        readback_buffer_offset += memexport_range.size_bytes;
-      }
-
-      // Wait for GPU to finish (SYNCHRONIZATION STALL)
-      if (AwaitAllQueueOperationsCompletion()) {
-        // Map staging buffer and copy to guest memory.
-        void* mapped_data;
-        if (dfn.vkMapMemory(device, memexport_readback_buffer_memory_, 0,
-                            VkDeviceSize(memexport_total_size) * 2, 0,
-                            &mapped_data) == VK_SUCCESS) {
-          if (mapped_data) {
-            // Compared per byte as exports of 8 and 16 bit formats give
-            // ranges that aren't a multiple of 4 bytes.
-            const uint8_t* before_bytes =
-                static_cast<const uint8_t*>(mapped_data);
-            const uint8_t* after_bytes = before_bytes + memexport_total_size;
-            for (const draw_util::MemExportRange& memexport_range :
-                 memexport_ranges_) {
-              uint8_t* guest_bytes = memory_->TranslatePhysical(
-                  memexport_range.base_address_dwords << 2);
-              for (uint32_t i = 0; i < memexport_range.size_bytes; ++i) {
-                if (after_bytes[i] != before_bytes[i]) {
-                  guest_bytes[i] = after_bytes[i];
-                }
-              }
-              before_bytes += memexport_range.size_bytes;
-              after_bytes += memexport_range.size_bytes;
-            }
-          } else {
-            XELOGE(
-                "VulkanCommandProcessor: Failed to map readback buffer "
-                "(mapped_data is null)");
-          }
-          dfn.vkUnmapMemory(device, memexport_readback_buffer_memory_);
-        } else {
-          XELOGE(
-              "VulkanCommandProcessor: Failed to map readback buffer memory "
-              "for memexport");
-        }
-      } else {
-        XELOGE(
-            "VulkanCommandProcessor: Failed to complete queue operations for "
-            "memexport readback");
-      }
-    }
-  }
-
   return true;
 }
 
@@ -3213,6 +3179,8 @@ bool VulkanCommandProcessor::IssueCopy() {
 #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
   SCOPE_profile_cpu_f("gpu");
 #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
+
+  FlushReadbackBeforeDraw(*shared_memory_, false);
 
   if (!BeginSubmission(true)) {
     return false;
@@ -3353,10 +3321,19 @@ bool VulkanCommandProcessor::IssueCopy() {
 
     uint64_t resolve_key =
         MakeReadbackResolveKey(written_address, written_length);
+    // A fault on another thread may be copying a watched resolve from these
+    // buffers.
+    auto global_lock = global_critical_region::Acquire();
     ReadbackBuffer& rb = readback_buffers_[resolve_key];
     rb.last_used_frame = frame_current_;
 
     uint32_t write_index = rb.current_index;
+
+    // Keep the buffer a watched resolve to the same place is still in.
+    if (GetWatchedResolveBufferIndex(resolve_key) == write_index) {
+      write_index = 1 - write_index;
+    }
+
     uint32_t size = AlignReadbackBufferSize(readback_length);
 
     // Allocate/resize write buffer if needed
@@ -3425,7 +3402,12 @@ bool VulkanCommandProcessor::IssueCopy() {
       rb.buffers[write_index] = new_buffer;
       rb.memories[write_index] = new_memory;
       rb.sizes[write_index] = size;
+      rb.non_coherent[write_index] =
+          !(vulkan_device->memory_types().host_coherent &
+            (uint32_t(1) << memory_type_index));
     }
+
+    global_lock.unlock();
 
     uint32_t read_index = readback_mode == ReadbackResolveMode::kFast
                               ? 1 - write_index
@@ -3629,41 +3611,26 @@ bool VulkanCommandProcessor::IssueCopy() {
           shared_memory_->buffer(), rb.buffers[write_index], 1, &copy_region);
     }
 
-    if (readback_mode != ReadbackResolveMode::kFast) {
-      // Wait for GPU to finish (accurate but slow)
-      if (!AwaitAllQueueOperationsCompletion()) {
-        XELOGE(
-            "VulkanCommandProcessor: Failed to complete queue operations for "
-            "resolve readback");
-        return true;
-      }
-    } else if (read_cache_miss) {
-      // Delayed sync, but the previous buffer doesn't exist - use the current
-      // buffer with a sync as a fallback.
-      read_index = write_index;
-      if (!AwaitAllQueueOperationsCompletion()) {
-        XELOGE(
-            "VulkanCommandProcessor: Failed to complete queue operations for "
-            "resolve readback fallback");
-        return true;
-      }
+    if (readback_mode != ReadbackResolveMode::kFast || read_cache_miss) {
+      // Full watches the destination, or copies at the guest's next sync point
+      // after the CPU has read it. Fast falls back to the latter when there's
+      // no previous resolve to the same place.
+      AddResolveReadback(written_address, readback_length, resolve_key,
+                         write_index,
+                         readback_mode == ReadbackResolveMode::kFull);
+      return true;
     }
 
-    if (rb.buffers[read_index] != VK_NULL_HANDLE &&
-        readback_length <= rb.sizes[read_index]) {
-      void* mapped_data;
-      if (dfn.vkMapMemory(device, rb.memories[read_index], 0, readback_length,
-                          0, &mapped_data) == VK_SUCCESS) {
-        // Memory accessibility already checked at the start of this function.
-        memory::vastcpy(memory_->TranslatePhysical(written_address),
-                        static_cast<uint8_t*>(mapped_data), readback_length);
-        dfn.vkUnmapMemory(device, rb.memories[read_index]);
-      } else {
-        XELOGE(
-            "VulkanCommandProcessor: Failed to map readback buffer memory for "
-            "resolve");
-      }
-    }
+    // Memory accessibility already checked at the start of this function.
+    ResolveReadback fast_resolve;
+    fast_resolve.address = written_address;
+    fast_resolve.length = readback_length;
+    fast_resolve.key = resolve_key;
+    fast_resolve.buffer_index = read_index;
+    fast_resolve.watch = false;
+    fast_resolve.submission = 0;
+    auto copy_global_lock = global_critical_region::Acquire();
+    CopyResolveReadbackToGuest(fast_resolve);
   }
 
   return true;
@@ -3750,6 +3717,240 @@ VkBuffer VulkanCommandProcessor::RequestReadbackBuffer(uint32_t size) {
   }
 
   return memexport_readback_buffer_;
+}
+
+void VulkanCommandProcessor::CopyResolveReadbackToGuest(
+    const ResolveReadback& resolve) {
+  auto it = readback_buffers_.find(resolve.key);
+
+  if (it == readback_buffers_.end()) {
+    return;
+  }
+
+  const ReadbackBuffer& rb = it->second;
+
+  if (rb.buffers[resolve.buffer_index] == VK_NULL_HANDLE ||
+      resolve.length > rb.sizes[resolve.buffer_index]) {
+    return;
+  }
+
+  const ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+  const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+  const VkDevice device = vulkan_device->device();
+  VkDeviceMemory memory = rb.memories[resolve.buffer_index];
+  void* mapped_data;
+
+  if (dfn.vkMapMemory(device, memory, 0, VK_WHOLE_SIZE, 0, &mapped_data) !=
+      VK_SUCCESS) {
+    XELOGE(
+        "VulkanCommandProcessor: Failed to map readback buffer memory for "
+        "resolve");
+    return;
+  }
+
+  if (rb.non_coherent[resolve.buffer_index]) {
+    VkMappedMemoryRange range;
+    range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+    range.pNext = nullptr;
+    range.memory = memory;
+    range.offset = 0;
+    range.size = VK_WHOLE_SIZE;
+    dfn.vkInvalidateMappedMemoryRanges(device, 1, &range);
+  }
+
+  memory::vastcpy(memory_->TranslatePhysical(resolve.address),
+                  static_cast<uint8_t*>(mapped_data), resolve.length);
+  dfn.vkUnmapMemory(device, memory);
+}
+
+void VulkanCommandProcessor::CopyWatchedResolveToGuest(
+    const ResolveReadback& resolve) {
+  // Already submitted, so this only waits for the GPU, not the GPU thread.
+  for (const std::pair<uint64_t, VkFence>& watch_fence :
+       resolve_watch_fences_) {
+    if (watch_fence.first == resolve.submission) {
+      const ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+
+      if (vulkan_device->functions().vkWaitForFences(
+              vulkan_device->device(), 1, &watch_fence.second, VK_TRUE,
+              UINT64_MAX) != VK_SUCCESS) {
+        return;
+      }
+
+      break;
+    }
+  }
+
+  CopyResolveReadbackToGuest(resolve);
+}
+
+bool VulkanCommandProcessor::AddResolveWatchFence(uint64_t submission) {
+  ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+  const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+  const VkDevice device = vulkan_device->device();
+  auto global_lock = global_critical_region::Acquire();
+
+  // Reuse the fences no watched resolve waits for anymore.
+  for (auto it = resolve_watch_fences_.begin();
+       it != resolve_watch_fences_.end();) {
+    bool needed = false;
+
+    for (const ResolveReadback& resolve : resolve_readback_watched_) {
+      if (resolve.submission == it->first) {
+        needed = true;
+        break;
+      }
+    }
+
+    if (!needed && dfn.vkGetFenceStatus(device, it->second) == VK_SUCCESS &&
+        dfn.vkResetFences(device, 1, &it->second) == VK_SUCCESS) {
+      resolve_watch_free_fences_.push_back(it->second);
+      it = resolve_watch_fences_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  VkFence fence;
+
+  if (!resolve_watch_free_fences_.empty()) {
+    fence = resolve_watch_free_fences_.back();
+    resolve_watch_free_fences_.pop_back();
+  } else {
+    VkFenceCreateInfo fence_create_info = {};
+    fence_create_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+
+    if (dfn.vkCreateFence(device, &fence_create_info, nullptr, &fence) !=
+        VK_SUCCESS) {
+      return false;
+    }
+  }
+
+  // An empty submission signals the fence once everything before it is done.
+  VkResult submit_result;
+
+  {
+    const ui::vulkan::VulkanDevice::Queue::Acquisition queue_acquisition =
+        vulkan_device->AcquireQueue(
+            vulkan_device->queue_family_graphics_compute(), 0);
+    submit_result = vulkan_device->SubmitAndUpdateLost(
+        queue_acquisition.queue(), 0, nullptr, fence);
+  }
+
+  if (submit_result != VK_SUCCESS) {
+    resolve_watch_free_fences_.push_back(fence);
+    return false;
+  }
+
+  resolve_watch_fences_.emplace_back(submission, fence);
+  return true;
+}
+
+void VulkanCommandProcessor::FlushReadback() {
+  if (!IsReadbackPending()) {
+    return;
+  }
+
+  if (memexport_readback_pending_.empty() && !IsResolveReadbackAwaitPending()) {
+    // Only watched resolves, so submit them and watch rather than wait.
+    if (submission_open_) {
+      EndSubmission(false);
+    }
+
+    uint64_t submission = GetCurrentSubmission() - 1;
+
+    if (AddResolveWatchFence(submission)) {
+      WatchPendingResolveReadbacks(submission);
+      return;
+    }
+
+    // No fence for other threads to wait for, so wait here.
+    if (AwaitAllQueueOperationsCompletion()) {
+      auto global_lock = global_critical_region::Acquire();
+
+      for (const ResolveReadback& resolve : resolve_readback_pending_) {
+        DeliverWatchedResolves(resolve.address, resolve.length);
+        CopyResolveReadbackToGuest(resolve);
+      }
+    }
+
+    ClearReadback();
+    return;
+  }
+
+  uint32_t half_size = memexport_readback_buffer_size_ / 2;
+  bool memexport_copied = false;
+
+  if (BeginSubmission(false)) {
+    if (!memexport_readback_pending_.empty() &&
+        memexport_readback_buffer_ != VK_NULL_HANDLE) {
+      shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
+      SubmitBarriers(true);
+      VkBuffer shared_memory_buffer = shared_memory_->buffer();
+
+      for (const MemexportReadbackRange& range : memexport_readback_pending_) {
+        VkBufferCopy copy_region = {};
+        copy_region.srcOffset = range.address;
+        copy_region.dstOffset = half_size + range.snapshot_offset;
+        copy_region.size = range.size;
+        deferred_command_buffer_.CmdVkCopyBuffer(
+            shared_memory_buffer, memexport_readback_buffer_, 1, &copy_region);
+      }
+
+      memexport_copied = true;
+    }
+
+    if (AwaitAllQueueOperationsCompletion()) {
+      const ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+      const ui::vulkan::VulkanDevice::Functions& dfn =
+          vulkan_device->functions();
+      const VkDevice device = vulkan_device->device();
+      // Earlier watched resolves go first, so they don't land over these.
+      auto global_lock = global_critical_region::Acquire();
+
+      for (const ResolveReadback& resolve : resolve_readback_pending_) {
+        DeliverWatchedResolves(resolve.address, resolve.length);
+        CopyResolveReadbackToGuest(resolve);
+      }
+
+      void* mapping;
+
+      if (memexport_copied) {
+        if (dfn.vkMapMemory(
+                device, memexport_readback_buffer_memory_, 0,
+                VkDeviceSize(half_size) + memexport_readback_pending_size_, 0,
+                &mapping) == VK_SUCCESS &&
+            mapping) {
+          const uint8_t* mapping_bytes = static_cast<const uint8_t*>(mapping);
+
+          for (const MemexportReadbackRange& range :
+               memexport_readback_pending_) {
+            DeliverWatchedResolves(range.address, range.size);
+            // Per byte, as 8 and 16 bit exports aren't a multiple of 4 bytes.
+            const uint8_t* before_bytes = mapping_bytes + range.snapshot_offset;
+            const uint8_t* after_bytes = before_bytes + half_size;
+            uint8_t* guest_bytes = memory_->TranslatePhysical(range.address);
+
+            for (uint32_t i = 0; i < range.size; ++i) {
+              if (after_bytes[i] != before_bytes[i]) {
+                guest_bytes[i] = after_bytes[i];
+              }
+            }
+          }
+
+          dfn.vkUnmapMemory(device, memexport_readback_buffer_memory_);
+        } else {
+          XELOGE(
+              "VulkanCommandProcessor: Failed to map the memexport readback "
+              "buffer");
+        }
+      }
+    } else {
+      XELOGE("VulkanCommandProcessor: Failed to await the GPU readback");
+    }
+  }
+
+  ClearReadback();
 }
 
 void VulkanCommandProcessor::EnsureQueryResources() {
@@ -4459,12 +4660,15 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
           vulkan_device->functions();
       const VkDevice device = vulkan_device->device();
 
+      auto global_lock = global_critical_region::Acquire();
+
       for (auto it = readback_buffers_.begin();
            it != readback_buffers_.end();) {
-        // Evict if not used recently
+        // Evict if not used recently, and not holding a watched resolve.
         if (frame_current_ > kReadbackBufferEvictionAgeFrames &&
             it->second.last_used_frame <
-                frame_current_ - kReadbackBufferEvictionAgeFrames) {
+                frame_current_ - kReadbackBufferEvictionAgeFrames &&
+            GetWatchedResolveBufferIndex(it->first) == UINT32_MAX) {
           // Release both buffers and memories
           ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyBuffer, device,
                                                  it->second.buffers[0]);

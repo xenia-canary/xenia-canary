@@ -21,6 +21,7 @@
 #include "xenia/gpu/graphics_system.h"
 #include "xenia/gpu/packet_disassembler.h"
 #include "xenia/gpu/sampler_info.h"
+#include "xenia/gpu/shared_memory.h"
 #include "xenia/gpu/texture_info.h"
 #include "xenia/gpu/xenos_zpd_report.h"
 #include "xenia/kernel/kernel_state.h"
@@ -96,11 +97,19 @@ DEFINE_string(
     "Controls CPU readback of render-to-texture resolve results.\n"
     " fast: Read from previous frame (1 frame delay, no GPU stall, slight "
     "performance hit)\n"
-    " full: Wait for GPU to finish (accurate but slow, GPU-CPU sync stall)\n"
+    " full: Copy when the CPU first accesses the destination, waiting for "
+    "the GPU only then (accurate, no stall for resolves only the GPU uses, "
+    "one stall per sync point for destinations the CPU reads)\n"
     " none: Disable readback completely (some games render better without it)",
     "GPU");
 
 UPDATE_from_string(readback_resolve, 2025, 12, 4, 21, "fast");
+
+DEFINE_uint32(
+    readback_resolve_watch_fallback, 64,
+    "How many resolves to a destination the CPU has read are copied at the "
+    "next sync point before it's watched again (0 always watches).",
+    "GPU");
 
 DEFINE_bool(
     readback_resolve_half_pixel_offset, false,
@@ -120,8 +129,9 @@ DEFINE_bool(
     readback_memexport, false,
     "Read data written by memory export in shaders on the CPU. "
     "This may be needed in some games (but many only access exported data on "
-    "the GPU, and this flag isn't needed to handle such behavior), but causes "
-    "mid-frame synchronization, so it has a huge performance impact.",
+    "the GPU, and this flag isn't needed to handle such behavior). The GPU is "
+    "awaited at the guest's next sync point (fence, interrupt or swap) rather "
+    "than after every export draw, but each such wait is still costly.",
     "GPU");
 
 namespace xe {
@@ -414,6 +424,8 @@ void CommandProcessor::WorkerThreadMain() {
     // Keep in mind that the gpu also updates the cpu-side copy if the write
     // pointer and read pointer would be equal
     if (read_ptr_writeback_ptr_) {
+      // The guest knows the GPU is idle once it sees the read pointer.
+      FlushReadbackIfPending();
       xe::store_and_swap<uint32_t>(
           memory_->TranslatePhysical(read_ptr_writeback_ptr_), read_ptr_index_);
     }
@@ -602,6 +614,234 @@ void CommandProcessor::LogRegisterSets(uint32_t base_register_index,
 #endif
 }
 
+void CommandProcessor::FlushReadbackBeforeDraw(
+    const SharedMemory& shared_memory, bool is_draw) {
+  if (!IsReadbackPending()) {
+    return;
+  }
+
+  uint32_t index_address = 0, index_length = 0;
+
+  if (is_draw) {
+    const RegisterFile& regs = *register_file_;
+    auto draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
+
+    if (draw_initiator.source_select == xenos::SourceSelect::kDMA) {
+      // Up to 4 bytes per index
+      index_address = regs[XE_GPU_REG_VGT_DMA_BASE];
+      index_length = draw_initiator.num_indices << 2;
+    }
+  }
+
+  auto needs_flush = [&](uint32_t address, uint32_t length) {
+    return !shared_memory.IsRangeValid(address, length) ||
+           (index_length && index_address < address + length &&
+            address < index_address + index_length);
+  };
+
+  for (const MemexportReadbackRange& range : memexport_readback_pending_) {
+    if (needs_flush(range.address, range.size)) {
+      FlushReadback();
+      return;
+    }
+  }
+
+  for (const ResolveReadback& resolve : resolve_readback_pending_) {
+    if (needs_flush(resolve.address, resolve.length)) {
+      FlushReadback();
+      return;
+    }
+  }
+}
+
+void CommandProcessor::AddResolveReadback(uint32_t address, uint32_t length,
+                                          uint64_t key, uint32_t buffer_index,
+                                          bool watch) {
+  if (watch) {
+    auto global_lock = global_critical_region::Acquire();
+    auto skip_it = resolve_read_watch_skips_.find(key);
+
+    if (skip_it != resolve_read_watch_skips_.end()) {
+      watch = false;
+
+      if (!--skip_it->second) {
+        resolve_read_watch_skips_.erase(skip_it);
+      }
+    }
+  }
+
+  for (ResolveReadback& resolve : resolve_readback_pending_) {
+    if (resolve.key == key) {
+      // The buffer has the later resolve's data by the time it's read.
+      resolve.buffer_index = buffer_index;
+      resolve.watch = watch;
+      return;
+    }
+  }
+
+  ResolveReadback& resolve = resolve_readback_pending_.emplace_back();
+  resolve.address = address;
+  resolve.length = length;
+  resolve.key = key;
+  resolve.buffer_index = buffer_index;
+  resolve.watch = watch;
+  resolve.submission = 0;
+}
+
+void CommandProcessor::WatchPendingResolveReadbacks(uint64_t submission) {
+  auto global_lock = global_critical_region::Acquire();
+
+  if (!resolve_read_watch_callback_handle_) {
+    resolve_read_watch_callback_handle_ =
+        memory_->RegisterPhysicalMemoryReadCallback(
+            ResolveReadWatchCallbackThunk, this);
+  }
+
+  for (ResolveReadback& resolve : resolve_readback_pending_) {
+    if (!resolve.watch) {
+      continue;
+    }
+
+    // A later resolve to the same place replaces an earlier unaccessed one.
+    std::erase_if(resolve_readback_watched_,
+                  [&resolve](const ResolveReadback& watched) {
+                    return watched.key == resolve.key;
+                  });
+    resolve.submission = submission;
+    resolve_readback_watched_.push_back(resolve);
+    memory_->EnablePhysicalMemoryAccessCallbacks(resolve.address,
+                                                 resolve.length, false, true);
+  }
+
+  std::erase_if(resolve_readback_pending_,
+                [](const ResolveReadback& resolve) { return resolve.watch; });
+}
+
+std::pair<uint32_t, uint32_t> CommandProcessor::DeliverWatchedResolves(
+    uint32_t address, uint32_t length, bool accessed) {
+  size_t watched_count = resolve_readback_watched_.size();
+
+  if (!watched_count || !length) {
+    return {0, 0};
+  }
+
+  // Grow the range by each overlapping resolve, so overlapping resolves are
+  // copied in the order they were done.
+  uint64_t range_start = address;
+  uint64_t range_end = uint64_t(address) + length;
+  std::vector<bool> selected(watched_count, false);
+  bool any_selected = false;
+
+  for (bool grown = true; grown;) {
+    grown = false;
+
+    for (size_t i = 0; i < watched_count; ++i) {
+      const ResolveReadback& resolve = resolve_readback_watched_[i];
+      uint64_t resolve_end = uint64_t(resolve.address) + resolve.length;
+
+      if (selected[i] || resolve.address >= range_end ||
+          resolve_end <= range_start) {
+        continue;
+      }
+
+      selected[i] = true;
+      any_selected = true;
+      range_start = std::min(range_start, uint64_t(resolve.address));
+      range_end = std::max(range_end, resolve_end);
+      grown = true;
+    }
+  }
+
+  if (!any_selected) {
+    return {0, 0};
+  }
+
+  VirtualHeap* physical_heap = memory_->GetPhysicalHeap();
+
+  for (size_t i = 0; i < watched_count; ++i) {
+    if (!selected[i]) {
+      continue;
+    }
+
+    const ResolveReadback& resolve = resolve_readback_watched_[i];
+    // Skip memory released or made read-only since. Checked like when reading
+    // back, as resolve destinations are often write-combined.
+    HeapAllocationInfo alloc_info;
+
+    if (!physical_heap ||
+        !physical_heap->QueryRegionInfo(resolve.address, &alloc_info) ||
+        !(alloc_info.state & kMemoryAllocationCommit) ||
+        !(alloc_info.protect & kMemoryProtectWrite)) {
+      continue;
+    }
+
+    CopyWatchedResolveToGuest(resolve);
+
+    if (accessed && cvars::readback_resolve_watch_fallback) {
+      // Keys that are never resolved to again are only dropped here.
+      if (resolve_read_watch_skips_.size() >= 1024) {
+        resolve_read_watch_skips_.clear();
+      }
+
+      resolve_read_watch_skips_[resolve.key] =
+          cvars::readback_resolve_watch_fallback;
+    }
+  }
+
+  size_t kept = 0;
+
+  for (size_t i = 0; i < watched_count; ++i) {
+    if (!selected[i]) {
+      resolve_readback_watched_[kept++] = resolve_readback_watched_[i];
+    }
+  }
+
+  resolve_readback_watched_.resize(kept);
+  uint32_t delivered_start = uint32_t(range_start);
+  uint32_t delivered_length = uint32_t(range_end - range_start);
+  // Other views of the range don't need to fault anymore.
+  memory_->UnwatchPhysicalMemoryReads(delivered_start, delivered_length);
+  return {delivered_start, delivered_length};
+}
+
+std::pair<uint32_t, uint32_t> CommandProcessor::ResolveReadWatchCallbackThunk(
+    void* context, uint32_t physical_address_start, uint32_t length) {
+  return reinterpret_cast<CommandProcessor*>(context)->DeliverWatchedResolves(
+      physical_address_start, length, true);
+}
+
+void CommandProcessor::ShutdownResolveReadWatch() {
+  auto global_lock = global_critical_region::Acquire();
+
+  if (resolve_read_watch_callback_handle_) {
+    memory_->UnregisterPhysicalMemoryReadCallback(
+        resolve_read_watch_callback_handle_);
+    resolve_read_watch_callback_handle_ = nullptr;
+  }
+
+  resolve_readback_watched_.clear();
+  resolve_read_watch_skips_.clear();
+}
+
+uint32_t CommandProcessor::AddMemexportReadbackRange(uint32_t address,
+                                                     uint32_t size) {
+  for (const MemexportReadbackRange& range : memexport_readback_pending_) {
+    if (address >= range.address &&
+        address + size <= range.address + range.size) {
+      // Its snapshot is from before this draw, so the diff also covers what
+      // this draw changes.
+      return UINT32_MAX;
+    }
+  }
+
+  MemexportReadbackRange& range = memexport_readback_pending_.emplace_back();
+  range.address = address;
+  range.size = size;
+  range.snapshot_offset = memexport_readback_pending_size_;
+  memexport_readback_pending_size_ += size;
+  return range.snapshot_offset;
+}
+
 void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
                                                   uint32_t value) {
   RegisterFile& regs = *register_file_;
@@ -610,6 +850,7 @@ void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
     uint32_t scratch_reg = index - XE_GPU_REG_SCRATCH_REG0;
     if ((1 << scratch_reg) & regs.values[XE_GPU_REG_SCRATCH_UMSK]) {
       // Enabled - write to address.
+      FlushReadbackIfPending();
       uint32_t scratch_addr = regs.values[XE_GPU_REG_SCRATCH_ADDR];
       uint32_t mem_addr = scratch_addr + (scratch_reg * 4);
       xe::store_and_swap<uint32_t>(memory_->TranslatePhysical(mem_addr), value);

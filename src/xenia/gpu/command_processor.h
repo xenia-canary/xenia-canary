@@ -41,7 +41,7 @@ enum class GPUSetting { ClearMemoryPageState, ReadbackMemexport };
 enum class ReadbackResolveMode {
   kDisabled,  // No readback (none)
   kFast,      // Delayed sync, 1 frame behind (fast)
-  kFull       // Immediate sync with GPU stall (full)
+  kFull       // Copied on the CPU's first access of the destination (full)
 };
 
 // Occlusion queries - ZPD report mode.
@@ -81,6 +81,7 @@ constexpr size_t kFastZPDCacheMaxEntries = 1024;
 
 class GraphicsSystem;
 class Shader;
+class SharedMemory;
 
 struct SwapState {
   // Lock must be held when changing data in this structure.
@@ -237,6 +238,133 @@ class CommandProcessor {
   // rarely needed, most register writes have no special logic here
   XE_NOINLINE
   void HandleSpecialRegisterWrite(uint32_t index, uint32_t value);
+
+  // Full resolve readback and memexport readback are copied to the guest at
+  // the next point where the guest can see the GPU's progress, so one wait
+  // covers everything before it.
+  struct MemexportReadbackRange {
+    uint32_t address;
+    uint32_t size;
+    // Offset of the pre-draw copy in the readback buffer. The post-draw copy
+    // goes at the same offset in the second half.
+    uint32_t snapshot_offset;
+  };
+
+  struct ResolveReadback {
+    uint32_t address;
+    uint32_t length;
+    // The backend's readback buffer the resolve was copied to
+    uint64_t key;
+    uint32_t buffer_index;
+    // Only submitted at the sync point, then copied on the CPU's first access.
+    bool watch;
+    // For a watched resolve, the submission that writes the readback buffer.
+    uint64_t submission;
+  };
+
+  // Resolves are copied before exports, as exports are diffed against the
+  // GPU's memory, which also has any later resolve.
+  virtual void FlushReadback() {}
+
+  bool IsReadbackPending() const {
+    return !memexport_readback_pending_.empty() ||
+           !resolve_readback_pending_.empty();
+  }
+
+  void FlushReadbackIfPending() {
+    if (IsReadbackPending()) {
+      FlushReadback();
+    }
+  }
+
+  // Flushes if the guest wrote to a pending range, which the shared memory
+  // would upload over the GPU's data, or if the draw's indices are in one.
+  void FlushReadbackBeforeDraw(const SharedMemory& shared_memory, bool is_draw);
+
+  // Whether length bytes fit in the first half of the memexport readback
+  // buffer after the pending ranges
+  bool MemexportReadbackFits(uint32_t length, uint32_t half_size) const {
+    return memexport_readback_pending_size_ <= half_size &&
+           length <= half_size - memexport_readback_pending_size_;
+  }
+
+  // Returns the snapshot offset, or UINT32_MAX if a pending range contains it.
+  uint32_t AddMemexportReadbackRange(uint32_t address, uint32_t size);
+  // Replaces a pending resolve to the same buffer
+  void AddResolveReadback(uint32_t address, uint32_t length, uint64_t key,
+                          uint32_t buffer_index, bool watch);
+
+  bool IsResolveReadbackAwaitPending() const {
+    for (const ResolveReadback& resolve : resolve_readback_pending_) {
+      if (!resolve.watch) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  void ClearReadback() {
+    memexport_readback_pending_.clear();
+    memexport_readback_pending_size_ = 0;
+    resolve_readback_pending_.clear();
+  }
+
+  std::vector<MemexportReadbackRange> memexport_readback_pending_;
+  uint32_t memexport_readback_pending_size_ = 0;
+  std::vector<ResolveReadback> resolve_readback_pending_;
+
+  // Watched resolves in the order they were done. The CPU's first access of a
+  // destination copies them from whichever thread faulted. Under the global
+  // critical region, which the GPU thread takes before the readback buffers,
+  // and never holds while waiting for another thread.
+  std::vector<ResolveReadback> resolve_readback_watched_;
+  void* resolve_read_watch_callback_handle_ = nullptr;
+  // Keys the CPU read a watched resolve from, with how many more resolves to
+  // them are copied at the sync point before being watched again, as the
+  // fault costs more than that wait. Under the global critical region.
+  std::unordered_map<uint64_t, uint32_t> resolve_read_watch_skips_;
+  // Moves the pending watched resolves, already handed to the GPU, to the
+  // watch. On the GPU thread.
+  void WatchPendingResolveReadbacks(uint64_t submission);
+  // Waits for the resolve's submission and copies it to guest memory. Called
+  // under the global critical region from any thread, so it must not need the
+  // GPU thread.
+  virtual void CopyWatchedResolveToGuest(const ResolveReadback& resolve) {}
+  // Copies the watched resolves overlapping a range, and the ones overlapping
+  // those, keeping their order. Returns the range they cover, {0, 0} if none.
+  // accessed is whether the CPU is accessing the range, not the GPU thread.
+  // Under the global critical region.
+  std::pair<uint32_t, uint32_t> DeliverWatchedResolves(uint32_t address,
+                                                       uint32_t length,
+                                                       bool accessed = false);
+
+  // For the GPU thread before it writes to guest memory itself.
+  void DeliverWatchedResolvesBeforeWrite(uint32_t address, uint32_t length) {
+    if (resolve_readback_watched_.empty()) {
+      return;
+    }
+
+    auto global_lock = global_critical_region::Acquire();
+    DeliverWatchedResolves(address, length);
+  }
+
+  // The key's buffer holding a watched resolve, or UINT32_MAX. Under the
+  // global critical region.
+  uint32_t GetWatchedResolveBufferIndex(uint64_t key) const {
+    for (const ResolveReadback& resolve : resolve_readback_watched_) {
+      if (resolve.key == key) {
+        return resolve.buffer_index;
+      }
+    }
+
+    return UINT32_MAX;
+  }
+
+  // The pages stay armed until accessed, which then finds nothing to copy.
+  void ShutdownResolveReadWatch();
+  static std::pair<uint32_t, uint32_t> ResolveReadWatchCallbackThunk(
+      void* context, uint32_t physical_address_start, uint32_t length);
 
   virtual void WriteRegister(uint32_t index, uint32_t value);
 

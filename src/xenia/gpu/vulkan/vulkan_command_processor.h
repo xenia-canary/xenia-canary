@@ -442,6 +442,18 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // Requests a readback buffer for CPU access to GPU data.
   VkBuffer RequestReadbackBuffer(uint32_t size);
 
+  void FlushReadback() override;
+  void CopyWatchedResolveToGuest(const ResolveReadback& resolve) override;
+  // Copies a resolve the GPU has finished from its readback buffer. Under the
+  // global critical region, which also guards mapping the readback memory.
+  void CopyResolveReadbackToGuest(const ResolveReadback& resolve);
+  // A fence for faulting threads to wait on, as the GPU thread reuses the
+  // completion timeline's fences.
+  bool AddResolveWatchFence(uint64_t submission);
+  // <Submission, fence>, under the global critical region.
+  std::vector<std::pair<uint64_t, VkFence>> resolve_watch_fences_;
+  std::vector<VkFence> resolve_watch_free_fences_;
+
   void ClearTransientDescriptorPools();
 
   void SplitPendingBarrier();
@@ -856,6 +868,8 @@ class VulkanCommandProcessor final : public CommandProcessor {
     VkBuffer buffers[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkDeviceMemory memories[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     uint32_t sizes[2] = {0, 0};
+    // The memory isn't HOST_COHERENT, so the GPU's writes need invalidating.
+    bool non_coherent[2] = {false, false};
     uint32_t current_index = 0;
     uint64_t last_used_frame = 0;
   };
