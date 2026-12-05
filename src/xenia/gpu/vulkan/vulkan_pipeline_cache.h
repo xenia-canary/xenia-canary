@@ -380,6 +380,9 @@ class VulkanPipelineCache {
       GeometryShaderKey& key_out);
   VkShaderModule GetGeometryShader(GeometryShaderKey key);
 
+  static bool UsesPerCornerControlPoints(
+      const PipelineDescription& description);
+
   // Get the appropriate tessellation control shader (hull shader) module.
   VkShaderModule GetTessellationControlShader(
       PipelineTessellationMode mode, PipelineTessellationPatchType patch_type,
