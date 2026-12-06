@@ -438,8 +438,21 @@ std::string ContentManager::ResolveHddContentPath(
   auto global_lock = global_critical_region_.Acquire();
 
   // Derived from the host path, so the content is found again when listed.
-  const auto package_path = ResolvePackagePath(xuid, data);
+  auto package_path = ResolvePackagePath(xuid, data);
+
+  // Workaround: on console this is a package file, but packages here are host
+  // directories, so a title opening it as a file fails. Hand out the package's
+  // header file instead until packages are stored as files.
+  std::error_code ec;
+  if (!create_directory && std::filesystem::is_directory(package_path, ec)) {
+    auto header_path = ComputeHeaderPath(package_path);
+    if (std::filesystem::is_regular_file(header_path, ec)) {
+      package_path = std::move(header_path);
+    }
+  }
+
   const auto package_root = package_path.parent_path();
+  const auto file_name = xe::path_to_utf8(package_path.filename());
 
   std::string mount_path(kHddContentDevicePath);
   for (const auto& part : package_root.lexically_relative(root_path_)) {
@@ -448,7 +461,6 @@ std::string ContentManager::ResolveHddContentPath(
   }
 
   if (create_directory) {
-    std::error_code ec;
     std::filesystem::create_directories(package_root, ec);
     if (ec) {
       XELOGE("ContentManager: Failed to create {}: {}",
@@ -456,19 +468,23 @@ std::string ContentManager::ResolveHddContentPath(
     }
   }
 
-  MountHddPackageRoot(mount_path, package_root);
+  MountHddPackageRoot(mount_path, package_root, file_name);
 
-  return mount_path + '\\' + xe::path_to_utf8(package_path.filename());
+  return mount_path + '\\' + file_name;
 }
 
 void ContentManager::MountHddPackageRoot(
-    const std::string& mount_path, const std::filesystem::path& package_root) {
+    const std::string& mount_path, const std::filesystem::path& package_root,
+    const std::string_view file_name) {
   auto global_lock = global_critical_region_.Acquire();
 
   // The file system can be cleared behind our back, so ask it.
   auto file_system = kernel_state_->file_system();
   const auto entry = file_system->ResolvePath(mount_path);
   if (entry && entry->device()->mount_path() == mount_path) {
+    if (auto device = dynamic_cast<vfs::HostPathDevice*>(entry->device())) {
+      device->AddHostEntry(file_name);
+    }
     return;
   }
 

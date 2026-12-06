@@ -141,7 +141,8 @@ class ContentManager {
   std::filesystem::path ResolvePackagePath(const uint64_t xuid,
                                            const XCONTENT_DATA_INTERNAL& data);
   void MountHddPackageRoot(const std::string& mount_path,
-                           const std::filesystem::path& package_root);
+                           const std::filesystem::path& package_root,
+                           const std::string_view file_name);
   std::unordered_set<uint32_t> FindPublisherTitleIds(
       const uint64_t xuid,
       uint32_t base_title_id = kCurrentlyRunningTitleId) const;
