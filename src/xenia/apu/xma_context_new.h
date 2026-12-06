@@ -108,6 +108,7 @@ class XmaContextNew : public XmaContext {
   void Consume(RingBuffer* XE_RESTRICT output_rb,
                const XMA_CONTEXT_DATA* const XE_RESTRICT data);
 
+  static bool HasLoopEnd(const XMA_CONTEXT_DATA* data);
   void UpdateLoopStatus(XMA_CONTEXT_DATA* data);
   int PrepareDecoder(int sample_rate, bool is_two_channel);
   void PreparePacket(const uint32_t frame_size, const uint32_t frame_padding);

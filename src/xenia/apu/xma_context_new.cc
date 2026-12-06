@@ -420,11 +420,8 @@ void XmaContextNew::Decode(XMA_CONTEXT_DATA* data) {
 
   // Each pass decodes the loop end frame before jumping back to loop_start,
   // so UpdateLoopStatus runs after it is decoded.
-  bool is_loop_end_frame = false;
-  if (data->loop_count > 0) {
-    const uint32_t loop_end = std::max(kBitsPerPacketHeader, data->loop_end);
-    is_loop_end_frame = (data->input_buffer_read_offset == loop_end);
-  }
+  const bool is_loop_end_frame =
+      HasLoopEnd(data) && data->input_buffer_read_offset == data->loop_end;
 
   if (!data->output_buffer_block_count) {
     XELOGE("XmaContext {}: Error - Received 0 for output_buffer_block_count!",
@@ -710,19 +707,22 @@ void XmaContextNew::Decode(XMA_CONTEXT_DATA* data) {
 
 //  Frame & Packet searching methods
 
+bool XmaContextNew::HasLoopEnd(const XMA_CONTEXT_DATA* data) {
+  return data->loop_count > 0 && data->loop_end >= kBitsPerPacketHeader;
+}
+
 void XmaContextNew::UpdateLoopStatus(XMA_CONTEXT_DATA* data) {
-  if (data->loop_count == 0) {
+  if (!HasLoopEnd(data)) {
     return;
   }
 
   const uint32_t loop_start = std::max(kBitsPerPacketHeader, data->loop_start);
-  const uint32_t loop_end = std::max(kBitsPerPacketHeader, data->loop_end);
 
   XELOGAPU("XmaContext {}: Looped Data: {} < {} (Start: {}) Remaining: {}",
            id(), data->input_buffer_read_offset, data->loop_end,
            data->loop_start, data->loop_count);
 
-  if (data->input_buffer_read_offset != loop_end) {
+  if (data->input_buffer_read_offset != data->loop_end) {
     return;
   }
 
