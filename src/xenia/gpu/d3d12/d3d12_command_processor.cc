@@ -2938,6 +2938,10 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
       host_render_targets_used, pixel_shader && pixel_shader->writes_depth(),
       !host_render_targets_used || xenos_sample_positions_used());
   gviargs.SetupRegisterValues(regs, window_offset_tiles != 0);
+  gviargs.z_unclipped =
+      !gviargs.pa_cl_clip_cntl.clip_disable &&
+      !draw_util::IsZClipped(regs,
+                             primitive_processing_result.guest_primitive_type);
 
   if (gviargs == previous_viewport_info_args_) {
     viewport_info = previous_viewport_info_;

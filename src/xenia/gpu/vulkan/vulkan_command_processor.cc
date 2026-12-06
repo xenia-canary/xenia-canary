@@ -2897,6 +2897,10 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
               render_pass_key.msaa_samples,
               render_pass_key.depth_and_color_used) != nullptr);
   gviargs.SetupRegisterValues(regs, window_offset_tiles != 0);
+  gviargs.z_unclipped =
+      !gviargs.pa_cl_clip_cntl.clip_disable &&
+      !draw_util::IsZClipped(regs,
+                             primitive_processing_result.guest_primitive_type);
 
   draw_util::GetHostViewportInfo(&gviargs, viewport_info);
   // Update dynamic graphics pipeline state.
