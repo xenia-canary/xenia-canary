@@ -46,7 +46,7 @@ void XamState::SetUIActive(bool active) {
     return;
   }
 
-  if (auto input_system = kernel_state_->emulator()->input_system()) {
+  if (auto input_system = kernel_state_->input_system()) {
     ui_input_filter_.OnUIClosed(input_system);
   }
 }
