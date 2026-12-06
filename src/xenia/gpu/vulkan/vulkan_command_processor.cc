@@ -2901,16 +2901,26 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // cached/stale vertex binding indices. The bitmap is populated during shader
   // translation and represents which fetch constant indices the shader actually
   // references, allowing us to check the current register values at draw time.
+  // Pixel shaders can vfetch too, so their buffers must be resident as well.
   const Shader::ConstantRegisterMap& constant_map_vertex =
       vertex_shader->constant_register_map();
+  uint32_t vfetch_bitmap[std::extent_v<
+      decltype(Shader::ConstantRegisterMap::vertex_fetch_bitmap)>];
+  for (uint32_t i = 0; i < xe::countof(vfetch_bitmap); ++i) {
+    vfetch_bitmap[i] = constant_map_vertex.vertex_fetch_bitmap[i];
+
+    if (pixel_shader) {
+      vfetch_bitmap[i] |=
+          pixel_shader->constant_register_map().vertex_fetch_bitmap[i];
+    }
+  }
+
   {
     uint32_t vfetch_addresses[96];
     uint32_t vfetch_sizes[96];
     uint32_t vfetch_current_queued = 0;
-    for (uint32_t i = 0;
-         i < xe::countof(constant_map_vertex.vertex_fetch_bitmap); ++i) {
-      uint32_t vfetch_bits_remaining =
-          constant_map_vertex.vertex_fetch_bitmap[i];
+    for (uint32_t i = 0; i < xe::countof(vfetch_bitmap); ++i) {
+      uint32_t vfetch_bits_remaining = vfetch_bitmap[i];
       uint32_t j;
       while (xe::bit_scan_forward(vfetch_bits_remaining, &j)) {
         vfetch_bits_remaining = xe::clear_lowest_bit(vfetch_bits_remaining);
