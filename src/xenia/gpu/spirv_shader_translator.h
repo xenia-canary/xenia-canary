@@ -650,7 +650,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // float24 from the rasterizer's own depth (not guest oDepth), each sample
   // needs its own depth value for intersections to be antialiased.
   bool IsSampleRate() const {
-    return is_pixel_shader() && DSV_IsWritingFloat24Depth() &&
+    return is_pixel_shader() &&
+           (DSV_IsWritingFloat24Depth() || DSV_IsApplyingPolygonOffset()) &&
            !current_shader().writes_depth();
   }
 

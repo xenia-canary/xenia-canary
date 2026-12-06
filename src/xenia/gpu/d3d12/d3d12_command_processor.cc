@@ -2728,7 +2728,7 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
           RenderTargetCache::Path::kHostRenderTargets &&
       draw_util::GetHostDepthPolygonOffsetIfNeeded(
           regs, primitive_polygonal, normalized_depth_control,
-          normalized_color_mask, host_depth_polygon_offset);
+          normalized_color_mask, false, host_depth_polygon_offset);
 
   // Shader modifications.
   uint32_t ps_param_gen_pos = UINT32_MAX;

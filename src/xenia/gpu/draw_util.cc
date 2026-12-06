@@ -127,23 +127,28 @@ reg::RB_DEPTHCONTROL GetNormalizedDepthControl(const RegisterFile& regs) {
 bool GetHostDepthPolygonOffsetIfNeeded(
     const RegisterFile& regs, bool primitive_polygonal,
     reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask,
+    uint32_t normalized_color_mask, bool host_constant_offset_inexact,
     HostDepthPolygonOffset& polygon_offset_out) {
   polygon_offset_out = {};
-  if (!cvars::depth_bias_shader_offset) {
+  if (!primitive_polygonal || !normalized_depth_control.z_enable) {
     return false;
   }
 
-  const xenos::CompareFunction zfunc = normalized_depth_control.zfunc;
-  // Keep this on the decal-style redraws that need it. Larger use of shader
-  // depth changes early-Z and coverage behavior in places like hair, foliage,
-  // and stencil masked effects.
-  if (!primitive_polygonal || !normalized_depth_control.z_enable ||
-      !(zfunc == xenos::CompareFunction::kLessEqual ||
-        zfunc == xenos::CompareFunction::kGreaterEqual) ||
-      !normalized_color_mask || normalized_depth_control.stencil_enable ||
-      regs.Get<reg::RB_COLORCONTROL>().alpha_to_mask_enable) {
-    return false;
+  if (!host_constant_offset_inexact) {
+    if (!cvars::depth_bias_shader_offset) {
+      return false;
+    }
+
+    const xenos::CompareFunction zfunc = normalized_depth_control.zfunc;
+    // Keep this on the decal-style redraws that need it. Larger use of shader
+    // depth changes early-Z and coverage behavior in places like hair,
+    // foliage, and stencil masked effects.
+    if (!(zfunc == xenos::CompareFunction::kLessEqual ||
+          zfunc == xenos::CompareFunction::kGreaterEqual) ||
+        !normalized_color_mask || normalized_depth_control.stencil_enable ||
+        regs.Get<reg::RB_COLORCONTROL>().alpha_to_mask_enable) {
+      return false;
+    }
   }
 
   auto pa_su_sc_mode_cntl = regs.Get<reg::PA_SU_SC_MODE_CNTL>();
@@ -160,8 +165,16 @@ bool GetHostDepthPolygonOffsetIfNeeded(
         regs.Get<float>(XE_GPU_REG_PA_SU_POLY_OFFSET_BACK_OFFSET);
   }
 
-  if (!polygon_offset_out.front_scale && !polygon_offset_out.front_offset &&
-      !polygon_offset_out.back_scale && !polygon_offset_out.back_offset) {
+  if (host_constant_offset_inexact) {
+    // Slope-only bias is exact in fixed function.
+    if (!polygon_offset_out.front_offset && !polygon_offset_out.back_offset) {
+      polygon_offset_out = {};
+      return false;
+    }
+  } else if (!polygon_offset_out.front_scale &&
+             !polygon_offset_out.front_offset &&
+             !polygon_offset_out.back_scale &&
+             !polygon_offset_out.back_offset) {
     return false;
   }
 

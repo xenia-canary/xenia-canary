@@ -2567,7 +2567,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
             RenderTargetCache::Path::kHostRenderTargets &&
         draw_util::GetHostDepthPolygonOffsetIfNeeded(
             regs, primitive_polygonal, normalized_depth_control,
-            normalized_color_mask, host_depth_polygon_offset);
+            normalized_color_mask,
+            regs.Get<reg::RB_DEPTH_INFO>().depth_format ==
+                    xenos::DepthRenderTargetFormat::kD24S8 &&
+                !render_target_cache_
+                     ->depth_unorm24_vulkan_format_supported() &&
+                !IsDepthBiasForceUnorm(),
+            host_depth_polygon_offset);
 
     // Shader modifications.
     vertex_shader_modification =
@@ -4867,6 +4873,15 @@ void VulkanCommandProcessor::DestroyScratchBuffer() {
                                          scratch_buffer_memory_);
 }
 
+bool VulkanCommandProcessor::IsDepthBiasForceUnorm() const {
+  const ui::vulkan::VulkanDevice::Properties& device_properties =
+      GetVulkanDevice()->properties();
+  return cvars::vulkan_depth_bias_force_unorm &&
+         device_properties.depthBiasControl &&
+         device_properties.leastRepresentableValueForceUnormRepresentation &&
+         device_properties.depthBiasExact;
+}
+
 void VulkanCommandProcessor::UpdateDynamicState(
     const draw_util::ViewportInfo& viewport_info, bool primitive_polygonal,
     reg::RB_DEPTHCONTROL normalized_depth_control,
@@ -4922,13 +4937,7 @@ void VulkanCommandProcessor::UpdateDynamicState(
   if (render_target_cache_->GetPath() ==
       RenderTargetCache::Path::kHostRenderTargets) {
     // Depth bias.
-    const ui::vulkan::VulkanDevice::Properties& device_properties =
-        GetVulkanDevice()->properties();
-    const bool depth_bias_force_unorm =
-        cvars::vulkan_depth_bias_force_unorm &&
-        device_properties.depthBiasControl &&
-        device_properties.leastRepresentableValueForceUnormRepresentation &&
-        device_properties.depthBiasExact;
+    const bool depth_bias_force_unorm = IsDepthBiasForceUnorm();
     float depth_bias_constant_factor, depth_bias_slope_factor;
     if (depth_bias_in_pixel_shader) {
       depth_bias_constant_factor = 0.0f;

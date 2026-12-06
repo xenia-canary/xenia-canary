@@ -497,6 +497,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
     viz_predicate_buffer_failed_ = false;
   }
 
+  bool IsDepthBiasForceUnorm() const;
   void UpdateDynamicState(const draw_util::ViewportInfo& viewport_info,
                           bool primitive_polygonal,
                           reg::RB_DEPTHCONTROL normalized_depth_control,
