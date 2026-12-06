@@ -107,6 +107,12 @@ static bool IsPrimitivePolygonal(const RegisterFile& regs) {
       regs.Get<reg::VGT_DRAW_INITIATOR>().prim_type);
 }
 
+inline bool IsZClipped(const RegisterFile& regs,
+                       xenos::PrimitiveType guest_primitive_type) {
+  return !regs.Get<reg::PA_CL_CLIP_CNTL>().clip_disable &&
+         guest_primitive_type != xenos::PrimitiveType::kRectangleList;
+}
+
 // Whether with the current state, any samples to rasterize (for any reason, not
 // only to write something to a render target, but also to do sample counting or
 // pixel shader memexport) can be generated. Finally dropping draw calls can
@@ -368,6 +374,7 @@ struct GetViewportInfoArgs {
           uint32_t draw_resolution_scale_y : 3;
           xenos::MsaaSamples msaa_samples : xenos::kMsaaSamplesBits;
           uint32_t xenos_sample_positions : 1;
+          uint32_t z_unclipped : 1;
         };
         uint32_t packed_portions;
       };
