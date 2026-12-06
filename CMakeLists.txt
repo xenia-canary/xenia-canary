@@ -128,8 +128,11 @@ if(MSVC)
   add_compile_options(
     /utf-8       # Build correctly on systems with non-Latin codepages
     /wd4201      # Nameless struct/unions are ok
-    /MP          # Multi-processor compilation
   )
+  # Ninja already compiles one file per process in parallel.
+  if(CMAKE_GENERATOR MATCHES "Visual Studio")
+    add_compile_options(/MP)  # Multi-processor compilation
+  endif()
   if(XE_TARGET_X86_64)
     add_compile_options(/arch:AVX)
   endif()
@@ -176,7 +179,13 @@ if(MSVC)
   add_compile_definitions($<$<CONFIG:Release>:_NO_DEBUG_HEAP=1>)
   add_compile_options($<$<CONFIG:Release>:/Gw>)
   add_compile_options($<$<CONFIG:Release>:/GS->)  # NoBufferSecurityCheck
-  add_compile_options($<$<CONFIG:Release>:/Zi>)    # Generate PDB debug info
+  # Generate PDB debug info. A compiler cache can't store /Zi objects, as they
+  # share one PDB, so keep the debug info in each object for it instead.
+  if(CMAKE_CXX_COMPILER_LAUNCHER)
+    add_compile_options($<$<CONFIG:Release>:/Z7>)
+  else()
+    add_compile_options($<$<CONFIG:Release>:/Zi>)
+  endif()
   add_link_options($<$<CONFIG:Release>:/DEBUG>)     # Emit .pdb for the linked binary
   add_link_options($<$<CONFIG:Release>:/OPT:REF>)   # Remove unreferenced functions/data
   add_link_options($<$<CONFIG:Release>:/OPT:ICF>)   # Fold identical COMDATs
@@ -304,6 +313,14 @@ else()
   add_compile_options($<$<CONFIG:Release>:-flto=thin>)
   add_link_options($<$<CONFIG:Release>:-flto=thin>)
   add_link_options($<$<CONFIG:Release>:-fuse-ld=lld>)
+  # Lets lld reuse the code it generated for unchanged modules in earlier links.
+  set(XE_THINLTO_CACHE_DIR "" CACHE PATH
+      "Directory for lld's ThinLTO cache (empty to disable)")
+  if(XE_THINLTO_CACHE_DIR)
+    add_link_options(
+      "$<$<CONFIG:Release>:-Wl,--thinlto-cache-dir=${XE_THINLTO_CACHE_DIR}>"
+      "$<$<CONFIG:Release>:-Wl,--thinlto-cache-policy=cache_size_bytes=1g>")
+  endif()
   get_filename_component(XE_COMPILER_REAL_PATH "${CMAKE_CXX_COMPILER}" REALPATH)
   get_filename_component(XE_COMPILER_DIR "${XE_COMPILER_REAL_PATH}" DIRECTORY)
   string(REGEX MATCH "^[0-9]+" XE_COMPILER_MAJOR "${CMAKE_CXX_COMPILER_VERSION}")

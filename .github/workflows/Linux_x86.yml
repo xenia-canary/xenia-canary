@@ -91,6 +91,22 @@ jobs:
           SUBMODULES=$(grep -oP '(?<=path = )(?!third_party\/(?:DirectX(?:-Headers|ShaderCompiler)|xbyak_aarch64)).+' .gitmodules)
           git submodule update --init --depth=1 -j$(getconf _NPROCESSORS_ONLN) $SUBMODULES
 
+      # Only pushes save the caches below, so pull requests reuse those of the
+      # branch they target instead of filling the repository's cache quota.
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2.27
+        with:
+          key: ${{ runner.os }}-clang-${{ inputs.llvm_version }}
+          max-size: 2G
+          save: ${{ github.event_name == 'push' }}
+
+      - name: Restore ThinLTO cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/thinlto-cache
+          key: ${{ runner.os }}-thinlto-${{ inputs.llvm_version }}-${{ github.run_id }}
+          restore-keys: ${{ runner.os }}-thinlto-${{ inputs.llvm_version }}-
+
       - name: Build Xenia
         env:
           CC: clang-${{ inputs.llvm_version }}
@@ -98,7 +114,18 @@ jobs:
           # Link the C++ runtime statically so the AppImage doesn't need the
           # GLIBCXX version of the PPA's libstdc++ on the user's system.
           LDFLAGS: -static-libstdc++ -static-libgcc
-        run: ./xenia-build.py build --config=Release
+        run: |-
+          ./xenia-build.py build --config=Release \
+            --cmake-define CMAKE_C_COMPILER_LAUNCHER=ccache \
+            --cmake-define CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            --cmake-define XE_THINLTO_CACHE_DIR=${HOME}/thinlto-cache
+
+      - name: Save ThinLTO cache
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/thinlto-cache
+          key: ${{ runner.os }}-thinlto-${{ inputs.llvm_version }}-${{ github.run_id }}
 
       - name: Prepare AppImage
         id: prepare_artifacts
