@@ -1063,6 +1063,16 @@ void DxbcShaderTranslator::CompleteVertexOrDomainShader() {
            dxbc::Src::R(system_temp_position_, dxbc::Src::kWWWW));
   a_.OpEndIf();
 
+  // The guest rounds toward zero, and keeps Z on the far plane at W, where
+  // rounding to nearest can put it an ulp past and get it clipped.
+  a_.OpIAdd(temp_x_dest, dxbc::Src::R(system_temp_position_, dxbc::Src::kWWWW),
+            dxbc::Src::LI(1));
+  a_.OpIEq(temp_x_dest, dxbc::Src::R(system_temp_position_, dxbc::Src::kZZZZ),
+           temp_x_src);
+  a_.OpMovC(dxbc::Dest::R(system_temp_position_, 0b0100), temp_x_src,
+            dxbc::Src::R(system_temp_position_, dxbc::Src::kWWWW),
+            dxbc::Src::R(system_temp_position_, dxbc::Src::kZZZZ));
+
   Modification shader_modification = GetDxbcShaderModification();
   uint32_t clip_distance_next_component = 0;
   uint32_t cull_distance_next_component =
