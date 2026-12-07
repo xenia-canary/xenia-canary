@@ -250,13 +250,6 @@ bool VulkanPipelineCache::Initialize() {
     }
   }
 
-  if (cvars::force_depth_clamp && !vulkan_device->properties().depthClamp) {
-    XELOGW(
-        "force_depth_clamp is enabled, but the device doesn't support depth "
-        "clamping - guest draws with clipping enabled will still be clipped "
-        "to the host planes");
-  }
-
   // Create placeholder pixel shader for pipeline hot-swap (stutter reduction).
   placeholder_pixel_shader_ = ui::vulkan::util::CreateShaderModule(
       vulkan_device, shaders::placeholder_ps, sizeof(shaders::placeholder_ps));
@@ -459,7 +452,8 @@ VulkanShader* VulkanPipelineCache::LoadShader(xenos::ShaderType shader_type,
 SpirvShaderTranslator::Modification
 VulkanPipelineCache::GetCurrentVertexShaderModification(
     const Shader& shader, Shader::HostVertexShaderType host_vertex_shader_type,
-    uint32_t interpolator_mask, bool ps_param_gen_used) const {
+    xenos::PrimitiveType guest_primitive_type, uint32_t interpolator_mask,
+    bool ps_param_gen_used) const {
   assert_true(shader.type() == xenos::ShaderType::kVertex);
   assert_true(shader.is_ucode_analyzed());
   const auto& regs = register_file_;
@@ -483,7 +477,7 @@ VulkanPipelineCache::GetCurrentVertexShaderModification(
   // User clip planes.
   auto pa_cl_clip_cntl = regs.Get<reg::PA_CL_CLIP_CNTL>();
   uint32_t user_clip_planes =
-      pa_cl_clip_cntl.clip_disable ? 0 : pa_cl_clip_cntl.ucp_ena;
+      draw_util::GetUserClipPlanes(regs, guest_primitive_type);
   modification.vertex.user_clip_plane_count = xe::bit_count(user_clip_planes);
   modification.vertex.user_clip_plane_cull =
       uint32_t(user_clip_planes && pa_cl_clip_cntl.ucp_cull_only_ena);
@@ -1371,16 +1365,10 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
   description_out.primitive_restart =
       primitive_processing_result.host_primitive_reset_enabled;
 
-  // With force_depth_clamp, use the host viewport clamp instead of near and far
-  // Z plane clipping. X/Y/W clipping is unchanged. Both 494707EE and 41560881
-  // have passes that rely on alpha inputs that currently gets dropped by
-  // near-plane clipping.
-  // TODO(boma): Investigate whether the difference is in shader arithmetic or
-  // the clipper itself.
   description_out.depth_clamp_enable =
       device_properties.depthClamp &&
-      (regs.Get<reg::PA_CL_CLIP_CNTL>().clip_disable ||
-       cvars::force_depth_clamp);
+      !draw_util::IsZClipped(regs,
+                             primitive_processing_result.guest_primitive_type);
 
   // TODO(Triang3l): Tessellation.
   bool primitive_polygonal = draw_util::IsPrimitivePolygonal(regs);

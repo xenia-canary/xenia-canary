@@ -378,6 +378,7 @@ namespace spv {
 #define CapabilityDenormFlushToZero Capability::DenormFlushToZero
 #define CapabilitySignedZeroInfNanPreserve Capability::SignedZeroInfNanPreserve
 #define CapabilityRoundingModeRTE Capability::RoundingModeRTE
+#define CapabilityRoundingModeRTZ Capability::RoundingModeRTZ
 #define CapabilityFragmentShaderSampleInterlockEXT \
   Capability::FragmentShaderSampleInterlockEXT
 #define CapabilityFragmentShaderPixelInterlockEXT \
@@ -411,6 +412,7 @@ namespace spv {
 #define ExecutionModeSignedZeroInfNanPreserve \
   ExecutionMode::SignedZeroInfNanPreserve
 #define ExecutionModeRoundingModeRTE ExecutionMode::RoundingModeRTE
+#define ExecutionModeRoundingModeRTZ ExecutionMode::RoundingModeRTZ
 #define ExecutionModePixelInterlockOrderedEXT \
   ExecutionMode::PixelInterlockOrderedEXT
 #define ExecutionModeSampleInterlockOrderedEXT \
