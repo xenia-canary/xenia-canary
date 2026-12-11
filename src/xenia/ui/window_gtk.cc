@@ -9,10 +9,13 @@
 
 #include <algorithm>
 
+#include <X11/X.h>
 #include <X11/Xlib-xcb.h>
 #include <gdk/gdkx.h>
+#include <glib.h>
 #include <xcb/xcb.h>
 
+#include "glib-object.h"
 #include "xenia/base/assert.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/platform_linux.h"
@@ -92,6 +95,7 @@ GTKWindow::GTKWindow(WindowedAppContext& app_context,
 GTKWindow::~GTKWindow() {
   *alive_ = false;
   EnterDestructor();
+  CursorAutoHideTimeoutDequeue();
   if (window_) {
     // Set window_ to null to ignore events from now on since this ui::GTKWindow
     // is entering an indeterminate state.
@@ -106,6 +110,11 @@ GTKWindow::~GTKWindow() {
   if (icon_) {
     g_object_unref(icon_);
     icon_ = nullptr;
+  }
+
+  if (cursor_hide_source_id_) {
+    g_source_remove(cursor_hide_source_id_);
+    cursor_hide_source_id_ = 0;
   }
 }
 
@@ -147,6 +156,7 @@ bool GTKWindow::OpenImpl() {
   // Attach the event handlers.
   // Keyboard events are processed by the window, mouse events are processed
   // within, and by, the drawing (client) area.
+
   gtk_widget_set_events(window_, GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK |
                                      GDK_FOCUS_CHANGE_MASK);
   gtk_widget_set_events(drawing_area_,
@@ -206,6 +216,8 @@ bool GTKWindow::OpenImpl() {
       }
     }
   }
+
+  CursorAutoHideTimeoutDequeueRequeue();
 
   return true;
 }
@@ -383,6 +395,29 @@ void GTKWindow::ApplyNewMainMenu(MenuItem* old_main_menu) {
   EndBatchedSizeUpdate(destruction_receiver);
   if (destruction_receiver.IsWindowDestroyedOrClosed()) {
     return;
+  }
+}
+
+void GTKWindow::ApplyNewCursorVisibility(
+    CursorVisibility old_cursor_visibility) {
+  CursorVisibility new_cursor_visibility = GetCursorVisibility();
+  if (new_cursor_visibility == old_cursor_visibility) {
+    return;
+  }
+
+  cursor_currently_auto_hidden_ = false;
+  if (new_cursor_visibility == CursorVisibility::kAutoHidden) {
+    CursorAutoHideTimeoutDequeueRequeue();
+    CursorIconSetDefault();
+    return;
+  }
+
+  CursorAutoHideTimeoutDequeue();
+
+  if (new_cursor_visibility == CursorVisibility::kHidden) {
+    CursorIconSetBlank();
+  } else {
+    CursorIconSetDefault();
   }
 }
 
@@ -856,12 +891,18 @@ VirtualKey GTKWindow::TranslateVirtualKeyToUKLayout(guint keyval) {
 bool GTKWindow::HandleMouse(GdkEvent* event,
                             WindowDestructionReceiver& destruction_receiver) {
   MouseEvent::Button button = MouseEvent::Button::kNone;
+
   int32_t x = 0;
   int32_t y = 0;
   int32_t scroll_x = 0;
   int32_t scroll_y = 0;
   switch (event->type) {
     case GDK_MOTION_NOTIFY: {
+      CursorAutoHideTimeoutDequeueRequeue();
+      if (cursor_currently_auto_hidden_) {
+        CursorIconSetDefault();
+        cursor_currently_auto_hidden_ = false;
+      }
       auto motion_event = reinterpret_cast<const GdkEventMotion*>(event);
       x = motion_event->x;
       y = motion_event->y;
@@ -1033,6 +1074,85 @@ gboolean GTKWindow::WindowEventHandlerThunk(GtkWidget* widget, GdkEvent* event,
     return GDK_EVENT_PROPAGATE;
   }
   return window->WindowEventHandler(event);
+}
+
+void GTKWindow::CursorAutoHideTimeoutDequeue() {
+  if (cursor_hide_source_id_) {
+    g_source_remove(cursor_hide_source_id_);
+  }
+  cursor_hide_source_id_ = 0;
+}
+
+void GTKWindow::CursorAutoHideTimeoutDequeueRequeue() {
+  if (cursor_hide_source_id_) {
+    g_source_remove(cursor_hide_source_id_);
+  }
+  cursor_hide_source_id_ =
+      g_timeout_add(kDefaultCursorAutoHideMilliseconds,
+                    CursorAutoHideTimeoutHandlerThunk, this);
+}
+
+void GTKWindow::CursorAutoHideTimeoutHandler() {
+  if (!HasFocus()) {
+    cursor_currently_auto_hidden_ = false;
+    return;
+  }
+
+  if (cursor_currently_auto_hidden_) {
+    return;
+  }
+
+  CursorIconSetBlank();
+  cursor_currently_auto_hidden_ = true;
+}
+
+gboolean GTKWindow::CursorAutoHideTimeoutHandlerThunk(gpointer data) {
+  auto* window = static_cast<GTKWindow*>(data);
+  if (!window) {
+    return G_SOURCE_REMOVE;
+  }
+  window->cursor_hide_source_id_ = 0;
+  if (window->GetCursorVisibility() != CursorVisibility::kAutoHidden) {
+    if (window->cursor_currently_auto_hidden_) {
+      window->CursorIconSetDefault();
+      window->cursor_currently_auto_hidden_ = false;
+    }
+    return G_SOURCE_REMOVE;
+  }
+  window->CursorAutoHideTimeoutHandler();
+  return G_SOURCE_REMOVE;
+}
+
+void GTKWindow::CursorIconSetBlank() {
+  if (!window_) {
+    return;
+  }
+  GdkWindow* win = gtk_widget_get_window(window_);
+  if (!win) {
+    return;
+  }
+  GdkCursor* cursor =
+      gdk_cursor_new_for_display(gdk_window_get_display(win), GDK_BLANK_CURSOR);
+  gdk_window_set_cursor(win, cursor);
+  if (cursor) {
+    g_object_unref(cursor);
+  }
+}
+
+void GTKWindow::CursorIconSetDefault() {
+  if (!window_) {
+    return;
+  }
+  GdkWindow* win = gtk_widget_get_window(window_);
+  if (!win) {
+    return;
+  }
+  GdkCursor* cursor =
+      gdk_cursor_new_for_display(gdk_window_get_display(win), GDK_LEFT_PTR);
+  gdk_window_set_cursor(win, cursor);
+  if (cursor) {
+    g_object_unref(cursor);
+  }
 }
 
 gboolean GTKWindow::DrawingAreaEventHandler(GdkEvent* event) {
