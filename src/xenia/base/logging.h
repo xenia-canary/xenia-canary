@@ -13,6 +13,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -170,6 +171,10 @@ struct LoggerBatch {
 };
 
 }  // namespace logging
+
+// Called on a separate thread right before the process exits.
+using FatalErrorHandler = std::function<bool(std::string_view message)>;
+void SetFatalErrorHandler(FatalErrorHandler handler);
 
 // Logs a fatal error and aborts the program.
 [[noreturn]] void FatalError(const std::string_view str);

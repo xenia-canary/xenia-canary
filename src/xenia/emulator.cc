@@ -172,6 +172,10 @@ Emulator::Emulator(const std::filesystem::path& command_line,
 Emulator::~Emulator() {
   // Note that we delete things in the reverse order they were initialized.
 
+  if (display_window_) {
+    xe::SetFatalErrorHandler(nullptr);
+  }
+
   // Give the systems time to shutdown before we delete them.
   if (graphics_system_) {
     graphics_system_->Shutdown();
@@ -208,6 +212,18 @@ X_STATUS Emulator::Setup(
 
   display_window_ = display_window;
   imgui_drawer_ = imgui_drawer;
+
+  if (display_window_) {
+    xe::SetFatalErrorHandler([this](std::string_view message) {
+      xe::ui::CrashReport report;
+      report.heading = "A fatal error occurred";
+      report.description =
+          "Emulation cannot continue and will close. Copy the details or "
+          "attach the log when reporting this error.";
+      report.details.emplace_back("Error", std::string(message));
+      return ShowNativeCrashDialog(std::move(report));
+    });
+  }
 
   // Initialize clock.
   // 360 uses a 50MHz clock.

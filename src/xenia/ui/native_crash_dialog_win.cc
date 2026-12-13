@@ -102,10 +102,30 @@ static HRESULT CALLBACK TaskDialogCallback(HWND hwnd, UINT notification,
   const auto* state = reinterpret_cast<const TaskDialogState*>(ref_data);
 
   switch (notification) {
-    case TDN_CREATED:
+    case TDN_CREATED: {
+      // The caption otherwise repeats the main error icon.
+      const HINSTANCE instance = GetModuleHandleW(nullptr);
+      const auto small_icon = static_cast<HICON>(LoadImageW(
+          instance, L"MAINICON", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+          GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+      const auto big_icon = static_cast<HICON>(LoadImageW(
+          instance, L"MAINICON", IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+          GetSystemMetrics(SM_CYICON), LR_SHARED));
+
+      if (small_icon) {
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL,
+                     reinterpret_cast<LPARAM>(small_icon));
+      }
+
+      if (big_icon) {
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG,
+                     reinterpret_cast<LPARAM>(big_icon));
+      }
+
       CenterOverWindow(hwnd, state->center_over);
       SetForegroundWindow(hwnd);
       break;
+    }
     case TDN_BUTTON_CLICKED:
       if (wparam == kCopyButtonId) {
         CopyToClipboard(hwnd, state->report_text);

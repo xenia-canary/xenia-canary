@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <thread>
 
 #include "third_party/disruptorplus/include/disruptorplus/multi_threaded_claim_strategy.hpp"
@@ -566,13 +567,31 @@ void logging::AppendLogLine(LogLevel log_level, const char prefix_char,
                       str.data(), str.size());
 }
 
+static std::mutex fatal_error_handler_mutex_;
+static FatalErrorHandler fatal_error_handler_;
+
+void SetFatalErrorHandler(FatalErrorHandler handler) {
+  std::lock_guard<std::mutex> lock(fatal_error_handler_mutex_);
+  fatal_error_handler_ = std::move(handler);
+}
+
 void FatalError(const std::string_view str) {
   logging::AppendLogLine(LogLevel::Error, 'x', str);
 
+  FatalErrorHandler handler;
+
+  {
+    std::lock_guard<std::mutex> lock(fatal_error_handler_mutex_);
+    handler = fatal_error_handler_;
+  }
+
   // On its own thread, as the failing one may be short of host stack
-  std::thread message_thread([str] {
-    ShowSimpleMessageBox(SimpleMessageBoxType::Error, str);
+  std::thread message_thread([str, &handler] {
+    if (!handler || !handler(str)) {
+      ShowSimpleMessageBox(SimpleMessageBoxType::Error, str);
+    }
   });
+
   message_thread.join();
 
   ShutdownLogging();
