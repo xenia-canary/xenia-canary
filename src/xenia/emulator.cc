@@ -1512,9 +1512,9 @@ void Emulator::AddCrashReportContext(ui::CrashReport& report) {
 
   report.details.insert(report.details.begin(), title_details.begin(),
                         title_details.end());
-  report.details.emplace_back("Xenia build", XE_BUILD_BRANCH
-                              "@" XE_BUILD_COMMIT_SHORT " on " XE_BUILD_DATE);
   report.details.emplace_back("Platform", xe::GetPlatformDescription());
+  report.details.emplace_back(
+      "Build", XE_BUILD_BRANCH "@" XE_BUILD_COMMIT_SHORT " on " XE_BUILD_DATE);
 }
 
 void Emulator::ShowCrashDialog(ui::CrashReport report) {
