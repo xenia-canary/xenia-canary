@@ -96,20 +96,21 @@ void AudioSystem::WorkerThreadMain() {
   Initialize();
 
   // The host mixer releases a client's semaphore on its own coarse cadence,
-  // but Xenos audio subsystem operates at 5.333ms interval (see
-  // xaudio2_audio_driver.cc) Interval scales inversely with guest_time_scalar.
+  // but Xenos audio subsystem plays a 256 sample frame at 48 kHz every
+  // 16000/3 us (see xaudio2_audio_driver.cc). Interval scales inversely with
+  // guest_time_scalar.
   // We therefore pace pumps to each client's next_pump_us deadline and use
   // the semaphore only as back-pressure: a frame is submitted only if
   // a host output slot is free, otherwise it is dropped (the host queue
   // is full, so it is already well buffered).
   while (worker_running_) {
-    const uint64_t now = static_cast<uint64_t>(
+    const double now = static_cast<double>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now().time_since_epoch())
             .count());
 
     size_t client_index = kMaximumClientCount;
-    uint64_t earliest_pump_us = std::numeric_limits<uint64_t>::max();
+    double earliest_pump_us = std::numeric_limits<double>::max();
     uint32_t client_callback = 0;
     uint32_t client_callback_arg = 0;
     {
@@ -129,9 +130,8 @@ void AudioSystem::WorkerThreadMain() {
         client_callback_arg = clients_[client_index].wrapped_callback_arg;
 
         const double scalar = xe::Clock::guest_time_scalar();
-        const uint64_t min_us =
-            scalar > 0.0 ? static_cast<uint64_t>(kAudioPumpInterval / scalar)
-                         : kAudioPumpInterval;
+        const double min_us =
+            scalar > 0.0 ? kAudioPumpInterval / scalar : kAudioPumpInterval;
         clients_[client_index].next_pump_us =
             (earliest_pump_us > now ? earliest_pump_us : now) + min_us;
       }
@@ -148,11 +148,14 @@ void AudioSystem::WorkerThreadMain() {
     }
 
     // Pace to kAudioIntervalSlack ahead of the deadline.
-    const uint64_t wake_target_us = earliest_pump_us > kAudioIntervalSlack
-                                        ? earliest_pump_us - kAudioIntervalSlack
-                                        : 0;
+    const double wake_target_us = earliest_pump_us > kAudioIntervalSlack
+                                      ? earliest_pump_us - kAudioIntervalSlack
+                                      : 0.0;
     if (wake_target_us > now) {
-      const std::chrono::milliseconds timeout((wake_target_us - now) / 1000);
+      const std::chrono::duration<double, std::micro> wait_us(wake_target_us -
+                                                              now);
+      const auto timeout =
+          std::chrono::duration_cast<std::chrono::milliseconds>(wait_us);
       auto result =
           xe::threading::Wait(pending_work_event_.get(), true, timeout);
       if (result == xe::threading::WaitResult::kSuccess) {
@@ -163,12 +166,17 @@ void AudioSystem::WorkerThreadMain() {
         continue;
       }
 
-      const uint64_t now_precise = static_cast<uint64_t>(
+      const double now_precise = static_cast<double>(
           std::chrono::duration_cast<std::chrono::microseconds>(
               std::chrono::steady_clock::now().time_since_epoch())
               .count());
       if (wake_target_us > now_precise) {
-        xe::threading::NanoSleepPrecise((wake_target_us - now_precise) * 1000);
+        const std::chrono::duration<double, std::micro> sleep_us(
+            wake_target_us - now_precise);
+
+        xe::threading::NanoSleepPrecise(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(sleep_us)
+                .count());
       }
     }
 
