@@ -296,7 +296,8 @@ class X64Emitter : public Xbyak::CodeGenerator {
   // calling it. Returns false when the callee is not a GPR saverest helper.
   bool TryInlinePPCGprLrSaveRestore(const hir::Instr* instr,
                                     const GuestFunction* function);
-  void CallIndirect(const hir::Instr* instr, const Xbyak::Reg64& reg);
+  void CallIndirect(const hir::Instr* instr, const Xbyak::Reg64& reg,
+                    bool is_return = false);
   void CallExtern(const hir::Instr* instr, const Function* function);
   void CallNative(void* fn);
   void CallNative(uint64_t (*fn)(void* raw_context));

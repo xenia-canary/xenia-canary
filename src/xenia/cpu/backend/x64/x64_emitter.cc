@@ -686,7 +686,7 @@ bool X64Emitter::TryInlinePPCGprLrSaveRestore(const hir::Instr* instr,
   // indirection lookup and, for a tail call, the stack teardown and jump.
   cmp(ecx, dword[rsp + StackLayout::GUEST_RET_ADDR]);
   je(epilog_label(), CodeGenerator::T_NEAR);
-  CallIndirect(instr, rcx);
+  CallIndirect(instr, rcx, true);
   return true;
 }
 
@@ -752,8 +752,8 @@ void X64Emitter::Call(const hir::Instr* instr, GuestFunction* function) {
   }
 }
 
-void X64Emitter::CallIndirect(const hir::Instr* instr,
-                              const Xbyak::Reg64& reg) {
+void X64Emitter::CallIndirect(const hir::Instr* instr, const Xbyak::Reg64& reg,
+                              bool is_return) {
   ForgetMxcsrMode();
   // Check if return.
   if (instr->flags & hir::CALL_POSSIBLE_RETURN) {
@@ -764,8 +764,10 @@ void X64Emitter::CallIndirect(const hir::Instr* instr,
   // Load the pointer to the indirection table maintained in X64CodeCache.
   // The target dword will either contain the address of the generated code
   // or a thunk to ResolveAddress.
-  const bool is_tail_return = (instr->flags & hir::CALL_TAIL) &&
-                              (instr->flags & hir::CALL_POSSIBLE_RETURN);
+  // An inlined __restgprlr_N returns through LR like a blr
+  const bool is_tail_return =
+      (instr->flags & hir::CALL_TAIL) &&
+      (is_return || (instr->flags & hir::CALL_POSSIBLE_RETURN));
 
   if (code_cache_->has_indirection_table()) {
     // Always written so the upper half of rbx is clear
