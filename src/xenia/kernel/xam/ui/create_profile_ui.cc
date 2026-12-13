@@ -85,7 +85,7 @@ bool xeDrawCreateProfile(xe::ui::ImGuiDrawer* imgui_drawer, Emulator* emulator,
 
   ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + content_width);
   ImGui::TextColored(hint_color, "%s",
-                     "Up to 15 letters, numbers and single spaces, "
+                     "3 to 15 letters, numbers and single spaces, "
                      "starting with a letter.");
   ImGui::PopTextWrapPos();
 

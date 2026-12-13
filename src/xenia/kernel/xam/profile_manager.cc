@@ -688,7 +688,7 @@ bool ProfileManager::DeleteProfile(const uint64_t xuid) {
 bool ProfileManager::IsGamertagValid(const std::string gamertag) {
   std::regex pattern(R"(^[A-Za-z][A-Za-z0-9]*( [A-Za-z0-9]+)*$)");
 
-  if (gamertag.length() < 1 || gamertag.length() > 15) {
+  if (gamertag.length() < 3 || gamertag.length() > 15) {
     return false;
   }
 
