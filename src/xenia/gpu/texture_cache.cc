@@ -82,9 +82,9 @@ const TextureCache::LoadShaderInfo
         {2, 4},   // kRGBA4ToBGRA4
         {2, 4},   // kRGBA4ToARGB4
         {4, 3},   // kGBGR8ToGRGB8
-        {8, 3},   // kGBGR8ToRGB8
+        {4, 3},   // kGBGR8ToRGB8
         {4, 3},   // kBGRG8ToRGBG8
-        {8, 3},   // kBGRG8ToRGB8
+        {4, 3},   // kBGRG8ToRGB8
         {8, 3},   // kR10G11B11ToRGBA16
         {8, 3},   // kR10G11B11ToRGBA16SNorm
         {8, 3},   // kR11G11B10ToRGBA16
