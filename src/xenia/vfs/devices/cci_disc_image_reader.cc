@@ -312,32 +312,25 @@ bool CciDiscImageReader::ReadSectorFromSlice(Slice& slice,
     return r == static_cast<int>(kSectorSize);
   };
 
-  int padding = -1;
-  size_t n = 0;
-  int src_len = 0;
-
-  // XboxToolkit CCISectorDecoder only: ReadByte (padding), then Read(..., size)
-  // with size = index span. LZ4 input length is index_span - (padding + 1).
-  const int pad_byte = fgetc(file);
-  if (pad_byte == EOF) {
+  // XboxToolkit CCISectorDecoder layout: the first byte is the padding count,
+  // followed by the LZ4 stream and then the padding, filling the index span.
+  // LZ4 input length is index_span - (padding + 1).
+  std::vector<uint8_t> buf(static_cast<size_t>(index_span));
+  const size_t n = fread(buf.data(), 1, buf.size(), file);
+  if (n == 0) {
     CciSectorError(global_sector, slice.path, local_sector, pos, next_pos,
                    index_span, lz4_compressed, -1, 0, 0, "padding EOF");
     return false;
   }
-  padding = pad_byte;
-
-  // The padding byte has already been consumed.
-  const size_t max_read = static_cast<size_t>(index_span) - 1;
-  std::vector<uint8_t> buf(max_read);
-  n = fread(buf.data(), 1, max_read, file);
-  src_len = static_cast<int>(index_span) - (padding + 1);
-  if (src_len <= 0 || static_cast<size_t>(src_len) > n) {
+  const int padding = buf[0];
+  const int src_len = static_cast<int>(index_span) - (padding + 1);
+  if (src_len <= 0 || static_cast<size_t>(src_len) > n - 1) {
     CciSectorError(global_sector, slice.path, local_sector, pos, next_pos,
                    index_span, lz4_compressed, padding, n, src_len,
                    "invalid toolkit src_len vs fread count");
     return false;
   }
-  if (try_lz4(buf.data(), src_len)) {
+  if (try_lz4(buf.data() + 1, src_len)) {
     return true;
   }
 
