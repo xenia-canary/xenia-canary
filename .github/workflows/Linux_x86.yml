@@ -113,7 +113,8 @@ jobs:
           CXX: clang++-${{ inputs.llvm_version }}
           # Link the C++ runtime statically so the AppImage doesn't need the
           # GLIBCXX version of the PPA's libstdc++ on the user's system.
-          LDFLAGS: -static-libstdc++ -static-libgcc
+          # libgcc stays shared, as pthread_exit aborts with a static copy.
+          LDFLAGS: -static-libstdc++
         run: |-
           ./xenia-build.py build --config=Release \
             --cmake-define CMAKE_C_COMPILER_LAUNCHER=ccache \
