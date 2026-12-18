@@ -161,16 +161,17 @@ TEST_CASE("PhysicalHeap vE0000000 alignment", "[memory]") {
     REQUIRE(translation_offset % heap.page_size() == 0);
   }
 
-  SECTION("alloc with alignment larger than page_size is rejected") {
-    // vE0000000 has a 0x1000 physical translation offset, so the host
-    // alignment check in PhysicalHeap::Alloc, which tests
-    // (address + host_address_offset_) % alignment, cannot be satisfied for
-    // an alignment above the page size where that offset is 0.
+  SECTION("alloc with alignment larger than page_size is physically aligned") {
+    // Alignment applies to the physical address (what the GPU sees), not the
+    // virtual one: with the 0x1000 physical offset, a 64KB-aligned physical
+    // allocation has a virtual address ending in 0xF000. This must behave the
+    // same whatever the host allocation granularity is.
     uint32_t alignment = 0x10000;  // 64KB
     uint32_t addr = 0;
     bool ok = heap.Alloc(0x10000, alignment, kMemoryAllocationReserve,
                          kMemoryProtectRead, false, &addr);
-    REQUIRE_FALSE(ok);
+    REQUIRE(ok);
+    REQUIRE(heap.GetPhysicalAddress(addr) % alignment == 0);
   }
 }
 
@@ -195,9 +196,8 @@ TEST_CASE("PhysicalHeap vE0000000 AllocRange alignment", "[memory]") {
   SECTION("AllocRange with large alignment succeeds via bottom-up") {
     // Bottom-up search picks a low parent address that translates to a
     // guest address inside the child heap, so BaseHeap::AllocFixed accepts
-    // it. The PhysicalHeap alignment check is host-based
-    // ((addr + host_address_offset_) % alignment), so the misalignment of
-    // the guest address itself is not rejected here.
+    // it. Alignment is checked on the physical address, so the guest
+    // address itself being off by the 0x1000 physical offset is expected.
     uint32_t alignment = 0x10000;
     uint32_t addr = 0;
     bool ok = heap.AllocRange(0xE0000000, 0xFFFCFFFF, 0x10000, alignment,
@@ -205,6 +205,7 @@ TEST_CASE("PhysicalHeap vE0000000 AllocRange alignment", "[memory]") {
                               false, &addr);
     REQUIRE(ok);
     REQUIRE(addr >= 0xE0000000);
+    REQUIRE(heap.GetPhysicalAddress(addr) % alignment == 0);
   }
 }
 
