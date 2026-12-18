@@ -918,6 +918,9 @@ def get_linux_compilers(cc=None):
 def get_clang_format_binary():
     """Finds a clang-format binary. Aborts if none is found.
 
+    Prefers the LLVM version CI lints with, as other versions may format code
+    differently. Otherwise falls back to the newest one with a warning.
+
     Returns:
       A path to the clang-format executable.
     """
@@ -954,7 +957,7 @@ def get_clang_format_binary():
 
         all_binaries.append(os.path.join(os.environ["ProgramFiles"], "LLVM", "bin", "clang-format.exe"))
 
-    # Find the highest version available
+    # Use the version CI lints with, or else the highest version available
     best_binary = None
     best_version = 0
 
@@ -963,6 +966,9 @@ def get_clang_format_binary():
             try:
                 clang_format_out = subprocess.check_output([binary, "--version"], text=True)
                 version = int(clang_format_out.split("version ")[1].split(".")[0])
+                if version == LINUX_LLVM_VERSION:
+                    print(clang_format_out)
+                    return binary
                 if version >= clang_format_version_min and version > best_version:
                     best_version = version
                     best_binary = binary
@@ -972,6 +978,8 @@ def get_clang_format_binary():
 
     if best_binary:
         print(best_output)
+        print_warning(f"CI uses clang-format {LINUX_LLVM_VERSION}, version "
+                      f"{best_version} may format code differently")
         return best_binary
 
     print_error(f"clang-format {clang_format_version_min} or newer is not on PATH")
