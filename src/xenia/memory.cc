@@ -1214,7 +1214,9 @@ bool BaseHeap::AllocFixed(uint32_t base_address, uint32_t size,
                           uint32_t protect) {
   alignment = xe::round_up(alignment, page_size_);
   size = xe::align(size, alignment);
-  assert_true((base_address + host_address_offset_) % alignment == 0);
+  // Only page alignment: in vE0000000 the guest address is 0x1000 off the
+  // physical one, and PhysicalHeap checks the physical alignment itself.
+  assert_true(base_address % page_size_ == 0);
   uint32_t page_count = get_page_count(size, page_size_);
   uint32_t start_page_number = (base_address - heap_base_) / page_size_;
   uint32_t end_page_number = start_page_number + page_count - 1;
