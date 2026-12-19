@@ -12,6 +12,7 @@
 #include <initializer_list>
 
 #include "third_party/catch/include/catch.hpp"
+#include "xenia/cpu/thread_state.h"
 #include "xenia/kernel/testing/kernel_state_test.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_ob.h"
@@ -47,19 +48,18 @@ class ObjectManagerTest : public KernelStateTest {
   }
 
   uint32_t Call(uint16_t ordinal, std::initializer_list<uint32_t> args) {
-    cpu::ppc::PPCContext context = {};
-    context.virtual_membase = memory()->virtual_membase();
-    context.processor = processor();
+    cpu::ThreadState thread_state(processor(), 0x100);
+    auto* context = thread_state.context();
     size_t index = 3;
     for (uint32_t arg : args) {
-      context.r[index++] = arg;
+      context->r[index++] = arg;
     }
     auto* entry = processor()->export_resolver()->GetExportByOrdinal(
         "xboxkrnl.exe", ordinal);
     REQUIRE(entry != nullptr);
     REQUIRE(entry->function_data.trampoline != nullptr);
-    entry->function_data.trampoline(&context);
-    return uint32_t(context.r[3]);
+    entry->function_data.trampoline(context);
+    return uint32_t(context->r[3]);
   }
 
   X_DISPATCH_HEADER* body() {
