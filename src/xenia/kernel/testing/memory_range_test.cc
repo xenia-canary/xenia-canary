@@ -7,6 +7,8 @@
  ******************************************************************************
  */
 
+#include <cstring>
+
 #include "xenia/memory.h"
 
 #include "third_party/catch/include/catch.hpp"
@@ -167,6 +169,29 @@ TEST_CASE("Physical range access follows guest commitment", "[memory]") {
   CHECK(heap->QueryRangeAccess(address, address) == PageAccess::kNoAccess);
   CHECK(physical_heap->QueryRangeAccess(physical_address, physical_address) ==
         PageAccess::kNoAccess);
+}
+
+TEST_CASE("vE0000000 host address matches the physical memory", "[memory]") {
+  Memory memory;
+  REQUIRE(memory.Initialize());
+
+  constexpr uint32_t address = 0xE1000000;
+  auto* heap = static_cast<PhysicalHeap*>(memory.LookupHeap(address));
+  REQUIRE(heap->AllocFixed(address, 0x1000, 0x1000, kMemoryAllocationCommit,
+                           kMemoryProtectRead | kMemoryProtectWrite));
+  // The rule the MMIO-aware loads and stores use: the 4 KB offset is added on
+  // the CPU side only when the view mapping can't include it.
+  uint8_t* host = memory.virtual_membase() + address;
+  if (xe::memory::allocation_granularity() > 0x1000) {
+    host += 0x1000;
+  }
+  const uint32_t value = 0x12345678;
+  std::memcpy(host, &value, sizeof(value));
+  uint32_t physical_value = 0;
+  std::memcpy(&physical_value,
+              memory.TranslatePhysical(heap->GetPhysicalAddress(address)),
+              sizeof(physical_value));
+  CHECK(physical_value == value);
 }
 
 }  // namespace test
