@@ -148,7 +148,7 @@ dword_result_t XamGetPrivateEnumStructureFromHandle_entry(
     dword_t handle, lpdword_t out_object_ptr) {
   auto e = kernel_state()->object_table()->LookupObject<XEnumerator>(handle);
   if (!e) {
-    return X_STATUS_INVALID_HANDLE;
+    return X_ERROR_INVALID_HANDLE;
   }
 
   // Caller takes the reference.
@@ -159,7 +159,7 @@ dword_result_t XamGetPrivateEnumStructureFromHandle_entry(
     *out_object_ptr = e->guest_object();
   }
 
-  return X_STATUS_SUCCESS;
+  return X_ERROR_SUCCESS;
 }
 DECLARE_XAM_EXPORT1(XamGetPrivateEnumStructureFromHandle, kNone, kImplemented);
 
