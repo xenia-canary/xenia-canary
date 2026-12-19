@@ -15,6 +15,7 @@
 #include "xenia/base/mutex.h"
 #include "xenia/cpu/processor.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_private.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"
 #include "xenia/kernel/xfile.h"
@@ -81,6 +82,33 @@ bool IsGuestCodeAddress(uint32_t address) {
          kernel_state()->processor()->LookupModule(address);
 }
 
+uint32_t AllocateObject(const X_OBJECT_TYPE* type, uint32_t size,
+                        uint32_t pool_type, PPCContext* context) {
+  const auto* globals = context->TranslateVirtual<const KernelGuestGlobals*>(
+      kernel_state()->GetKernelGuestGlobals());
+
+  if (type->allocate_proc == globals->ExEventObjectType.allocate_proc) {
+    return xeAllocatePoolTypeWithTag(context, size, type->pool_tag, pool_type);
+  }
+
+  if (!IsGuestCodeAddress(type->allocate_proc)) {
+    XELOGE("Object type {:08X}: allocate procedure {:08X} is not guest code",
+           context->HostToGuestVirtual(type), type->allocate_proc.get());
+    return 0;
+  }
+
+  context->r[3] = size;
+  context->r[4] = type->pool_tag;
+  context->r[5] = pool_type;
+
+  if (!context->processor->Execute(context->thread_state,
+                                   type->allocate_proc)) {
+    return 0;
+  }
+
+  return static_cast<uint32_t>(context->r[3]);
+}
+
 }  // namespace
 
 void xeObSplitName(X_ANSI_STRING input_string,
@@ -143,13 +171,9 @@ uint32_t xeObCreateObject(X_OBJECT_TYPE* object_factory,
     /*
         object has no name provided, just allocate an object with a basic header
     */
-    uint64_t allocate_args[] = {
-        object_size_without_headers + sizeof(X_OBJECT_HEADER),
-        object_factory->pool_tag, poolarg};
-    context->processor->Execute(
-        context->thread_state, object_factory->allocate_proc, allocate_args, 3);
-
-    uint32_t allocation = static_cast<uint32_t>(context->r[3]);
+    const uint32_t allocation = AllocateObject(
+        object_factory, object_size_without_headers + sizeof(X_OBJECT_HEADER),
+        poolarg, context);
 
     if (allocation) {
       X_OBJECT_HEADER* new_object_header =
@@ -193,16 +217,11 @@ uint32_t xeObCreateObject(X_OBJECT_TYPE* object_factory,
 
   unsigned int aligned_object_size =
       xe::align<uint32_t>(object_size_without_headers, 4);
-  {
-    uint64_t allocate_args[] = {
-        trailing_path_component.length + aligned_object_size +
-            sizeof(X_OBJECT_HEADER_NAME_INFO) + sizeof(X_OBJECT_HEADER),
-        object_factory->pool_tag, poolarg};
-
-    context->processor->Execute(
-        context->thread_state, object_factory->allocate_proc, allocate_args, 3);
-  }
-  uint32_t named_object_allocation = static_cast<uint32_t>(context->r[3]);
+  const uint32_t named_object_allocation = AllocateObject(
+      object_factory,
+      trailing_path_component.length + aligned_object_size +
+          sizeof(X_OBJECT_HEADER_NAME_INFO) + sizeof(X_OBJECT_HEADER),
+      poolarg, context);
   if (!named_object_allocation) {
     return X_STATUS_INSUFFICIENT_RESOURCES;
   }
