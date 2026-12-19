@@ -112,13 +112,6 @@ DEFINE_bool(
     "GPU");
 
 DEFINE_bool(
-    force_depth_clamp, false,
-    "Use host depth clamping instead of near and far plane clipping when "
-    "guest clipping is enabled. X/Y/W clipping is unaffected. On Vulkan, "
-    "this requires depthClamp support.",
-    "GPU");
-
-DEFINE_bool(
     mulsc_round_toward_zero, false,
     "Round mulsc products toward zero instead of to nearest even. This fixes "
     "bad geometry in several Volition Engine titles and possibly others. "

@@ -681,7 +681,12 @@ void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
       ndc_scale[2] = 0.5f;
       ndc_offset[2] = 0.5f;
     }
-    if (args->pixel_shader_writes_depth) {
+    if (args->z_unclipped) {
+      ndc_scale[2] *= host_clip_scale_z;
+      ndc_offset[2] = host_clip_offset_z + ndc_offset[2] * host_clip_scale_z;
+      z_min = 0.0f;
+      z_max = 1.0f;
+    } else if (args->pixel_shader_writes_depth) {
       // Allow the pixel shader to write any depth value since
       // PA_SC_VPORT_ZMIN/ZMAX isn't present on the Adreno 200; guest pixel
       // shaders don't have access to the original Z in the viewport space
