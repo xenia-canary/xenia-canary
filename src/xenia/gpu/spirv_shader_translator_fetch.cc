@@ -1116,12 +1116,15 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                                      spv::StorageClassUniform,
                                      uniform_fetch_constants_, id_vector_temp_),
                                  spv::NoPrecision);
-        selected_mip_level = builder_->createTriOp(
-            spv::OpBitFieldUExtract, type_uint_, fetch_constant_word_4_mips,
-            builder_->makeUintConstant(2), builder_->makeUintConstant(4));
         spv::Id mip_max_level = builder_->createTriOp(
             spv::OpBitFieldUExtract, type_uint_, fetch_constant_word_4_mips,
             builder_->makeUintConstant(6), builder_->makeUintConstant(4));
+        selected_mip_level = builder_->createBinBuiltinCall(
+            type_uint_, ext_inst_glsl_std_450_, GLSLstd450UMin,
+            builder_->createTriOp(
+                spv::OpBitFieldUExtract, type_uint_, fetch_constant_word_4_mips,
+                builder_->makeUintConstant(2), builder_->makeUintConstant(4)),
+            mip_max_level);
         selected_mip_locked = builder_->createBinOp(
             spv::OpIEqual, type_bool_, selected_mip_level, mip_max_level);
       }

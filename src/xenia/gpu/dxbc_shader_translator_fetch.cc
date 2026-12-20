@@ -1010,6 +1010,9 @@ void DxbcShaderTranslator::ProcessTextureFetchInstruction(
         a_.OpUBFE(dxbc::Dest::R(selected_mip_temp, 0b0011),
                   dxbc::Src::LU(4, 4, 0, 0), dxbc::Src::LU(2, 6, 0, 0),
                   RequestTextureFetchConstantWord(tfetch_index, 4));
+        a_.OpUMin(dxbc::Dest::R(selected_mip_temp, 0b0001),
+                  dxbc::Src::R(selected_mip_temp, dxbc::Src::kXXXX),
+                  dxbc::Src::R(selected_mip_temp, dxbc::Src::kYYYY));
         a_.OpIEq(dxbc::Dest::R(selected_mip_temp, 0b0100),
                  dxbc::Src::R(selected_mip_temp, dxbc::Src::kXXXX),
                  dxbc::Src::R(selected_mip_temp, dxbc::Src::kYYYY));
