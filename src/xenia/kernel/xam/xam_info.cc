@@ -466,7 +466,9 @@ static void ExitToDashboard() {
   kernel_state()->TerminateTitle();
 }
 
-void XamLoaderLaunchTitle_entry(lpstring_t raw_name_ptr, dword_t flags) {
+void XamLoaderLaunchTitleEx_entry(lpstring_t launch_path_ptr,
+                                  lpstring_t mount_path, lpstring_t cmd_line,
+                                  dword_t flags) {
   auto xam = kernel_state()->GetKernelModule<XamModule>("xam.xex");
 
   auto& loader_data = xam->loader_data();
@@ -475,8 +477,8 @@ void XamLoaderLaunchTitle_entry(lpstring_t raw_name_ptr, dword_t flags) {
   // Launch the requested executable once this title has exited. Launch data
   // set by the title is kept for the next one. Only a null name exits to the
   // dashboard, an empty one relaunches the title's default executable.
-  if (raw_name_ptr) {
-    loader_data.launch_path = xe::path_to_utf8(raw_name_ptr.value());
+  if (launch_path_ptr) {
+    loader_data.launch_path = xe::path_to_utf8(launch_path_ptr.value());
     xam->ResolveNextTitlePath();
     XELOGI("XamLoaderLaunchTitle: Launching {} ({})", loader_data.host_path,
            loader_data.launch_path);
@@ -492,13 +494,24 @@ void XamLoaderLaunchTitle_entry(lpstring_t raw_name_ptr, dword_t flags) {
   XELOGI("XamLoaderLaunchTitle: Title exited to the dashboard");
   ExitToDashboard();
 }
+DECLARE_XAM_EXPORT1(XamLoaderLaunchTitleEx, kNone, kSketchy);
+
+void XamLoaderLaunchTitle_entry(lpstring_t launch_path_ptr, dword_t flags) {
+  XamLoaderLaunchTitleEx_entry(launch_path_ptr, nullptr, nullptr, flags | 4);
+}
 DECLARE_XAM_EXPORT1(XamLoaderLaunchTitle, kNone, kSketchy);
 
 void XamLoaderTerminateTitle_entry() {
-  XELOGI("XamLoaderTerminateTitle: Title exited to the dashboard");
-  ExitToDashboard();
+  // check some address and if false call RtlSleep instead
+  XamLoaderLaunchTitleEx_entry(nullptr, nullptr, nullptr, 0);
 }
 DECLARE_XAM_EXPORT1(XamLoaderTerminateTitle, kNone, kSketchy);
+
+void XamLoaderRebootToServerDash_entry() {
+  // calls XamIsDataCenterMode and if return is true call XamLoaderLaunchTitleEx
+  XamLoaderLaunchTitleEx_entry(nullptr, nullptr, nullptr, 0);
+}
+DECLARE_XAM_EXPORT1(XamLoaderRebootToServerDash, kNone, kSketchy);
 
 uint32_t XamAllocImpl(uint32_t flags, uint32_t size,
                       xe::be<uint32_t>* out_ptr) {
