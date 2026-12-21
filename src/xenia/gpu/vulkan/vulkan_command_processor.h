@@ -609,6 +609,10 @@ class VulkanCommandProcessor final : public CommandProcessor {
     uint64_t geometry_shader_vertices = 0;
     uint64_t memexport_draws = 0;
     uint64_t no_rasterization_draws = 0;
+    // Occlusion query waits (strict mode).
+    uint64_t zpd_waits = 0;
+    uint64_t zpd_waits_ending_submission = 0;
+    uint64_t zpd_wait_microseconds = 0;
   };
   DrawStats draw_stats_;
   // Submission indices of frames that have already been submitted.

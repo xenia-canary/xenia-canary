@@ -1522,12 +1522,15 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
         "Draw stats per frame: {:.0f} draws, {:.0f} vertices, {:.1f} copies, "
         "{:.1f} tessellated draws ({:.0f} vertices, max level {:.1f}), "
         "{:.1f} geometry shader draws ({:.0f} vertices), {:.1f} memexport "
-        "draws, {:.1f} draws without rasterization",
+        "draws, {:.1f} draws without rasterization, {:.1f} occlusion query "
+        "waits ({:.1f} ending the submission, {:.2f} ms)",
         stats.draws / frames, stats.vertices / frames, stats.copies / frames,
         stats.tessellated_draws / frames, stats.tessellated_vertices / frames,
         stats.max_tessellation_level, stats.geometry_shader_draws / frames,
         stats.geometry_shader_vertices / frames, stats.memexport_draws / frames,
-        stats.no_rasterization_draws / frames);
+        stats.no_rasterization_draws / frames, stats.zpd_waits / frames,
+        stats.zpd_waits_ending_submission / frames,
+        stats.zpd_wait_microseconds / 1000.0 / frames);
     draw_stats_ = DrawStats();
   }
 
@@ -4387,6 +4390,26 @@ void VulkanCommandProcessor::PumpQueryResolves() {
 bool VulkanCommandProcessor::AwaitQueryResolve(ReportHandle report_handle,
                                                uint64_t wait_for_submission) {
   assert_not_zero(wait_for_submission);
+
+  if (cvars::log_draw_stats) {
+    ++draw_stats_.zpd_waits;
+    if (wait_for_submission >= GetCurrentSubmission()) {
+      ++draw_stats_.zpd_waits_ending_submission;
+    }
+  }
+  struct WaitTimeAccumulator {
+    VulkanCommandProcessor* self;
+    std::chrono::steady_clock::time_point start =
+        std::chrono::steady_clock::now();
+    ~WaitTimeAccumulator() {
+      if (cvars::log_draw_stats) {
+        self->draw_stats_.zpd_wait_microseconds +=
+            uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
+                         std::chrono::steady_clock::now() - start)
+                         .count());
+      }
+    }
+  } wait_time_accumulator{this};
 
   // The resolve is still in the open submission. Pipelines being created
   // asynchronously have to finish before it can be executed.
