@@ -388,7 +388,12 @@ void CommandProcessor::WorkerThreadMain() {
       // We've run out of commands to execute.
       // We spin here waiting for new ones, as the overhead of waiting on our
       // event is too high.
-      PrepareForWait();
+      // The ring may be empty just because the guest hasn't written the next
+      // commands yet, not because it's waiting for a strict occlusion query
+      // result. Only submit the GPU work for the result without blocking, and
+      // poll it while spinning, so commands written meanwhile are processed
+      // while the host GPU executes it.
+      PrepareForWait(false);
       uint32_t loop_count = 0;
       do {
         // If we spin around too much, revert to a "low-power" state.
@@ -402,6 +407,9 @@ void CommandProcessor::WorkerThreadMain() {
             PrepareForWait();
           }
         } else {
+          if (zpd_mode_ == ZPDMode::kStrict && zpd_awaited_report_count_) {
+            PrepareZPDForWait(false);
+          }
           xe::threading::MaybeYield();
         }
         loop_count++;
@@ -1137,10 +1145,10 @@ void CommandProcessor::MakeCoherent() {
   regs_volatile[XE_GPU_REG_COHER_STATUS_HOST] = 0;
 }
 
-void CommandProcessor::PrepareForWait() {
+void CommandProcessor::PrepareForWait(bool block_on_zpd) {
   trace_writer_.Flush();
   if (zpd_mode_ == ZPDMode::kStrict && zpd_awaited_report_count_) {
-    PrepareZPDForWait();
+    PrepareZPDForWait(block_on_zpd);
   }
   if (viz_pending_resolves_) {
     PollCompletedSubmission();
@@ -1516,7 +1524,7 @@ CommandProcessor::ZPDReport* CommandProcessor::FindZPDReport(
   return nullptr;
 }
 
-void CommandProcessor::PrepareZPDForWait() {
+void CommandProcessor::PrepareZPDForWait(bool blocking) {
   ReportHandle awaited_handle = kInvalidReportHandle;
   for (const ZPDReport& report : zpd_reports_) {
     if (report.awaited) {
@@ -1538,6 +1546,10 @@ void CommandProcessor::PrepareZPDForWait() {
     wait_report = &zpd_reports_.front();
   }
   if (!wait_report || !wait_report->pending_segments) {
+    return;
+  }
+  if (!blocking) {
+    SubmitForQueryResolve(wait_report->last_segment_end_submission);
     return;
   }
   if (AwaitQueryResolve(wait_report->handle,

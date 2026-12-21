@@ -487,6 +487,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   bool CloseQuery(ReportHandle report_handle, const VIZQueryHandle& viz,
                   uint64_t& out_submission) override;
   void PumpQueryResolves() override;
+  void SubmitForQueryResolve(uint64_t wait_for_submission) override;
   bool AwaitQueryResolve(ReportHandle report_handle,
                          uint64_t wait_for_submission) override;
 

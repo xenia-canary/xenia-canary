@@ -4387,6 +4387,18 @@ void VulkanCommandProcessor::PumpQueryResolves() {
   }
 }
 
+void VulkanCommandProcessor::SubmitForQueryResolve(
+    uint64_t wait_for_submission) {
+  // Pipelines still being created asynchronously would have to be awaited -
+  // leave that to AwaitQueryResolve.
+  if (wait_for_submission < GetCurrentSubmission() || !submission_open_ ||
+      !CanEndSubmissionImmediately()) {
+    return;
+  }
+  EndRenderPass();
+  EndSubmission(false);
+}
+
 bool VulkanCommandProcessor::AwaitQueryResolve(ReportHandle report_handle,
                                                uint64_t wait_for_submission) {
   assert_not_zero(wait_for_submission);

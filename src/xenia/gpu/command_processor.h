@@ -411,7 +411,9 @@ class CommandProcessor {
   virtual void OnGammaRampPWLValueWritten() {}
 
   virtual void MakeCoherent();
-  virtual void PrepareForWait();
+  // With block_on_zpd false, strict occlusion query results the guest may be
+  // waiting for are only submitted to the host GPU, not awaited.
+  virtual void PrepareForWait(bool block_on_zpd = true);
   virtual void ReturnFromWait();
 
   virtual void PollCompletedSubmission() {}
@@ -504,6 +506,10 @@ class CommandProcessor {
                                  uint64_t wait_for_submission) {
     return false;
   }
+  // Backend submits the work up to wait_for_submission to the host GPU if it's
+  // still open and can be submitted without waiting, so its query results can
+  // be polled later without blocking.
+  virtual void SubmitForQueryResolve(uint64_t wait_for_submission) {}
 
   // Queues the current interval at report_address and starts the next one.
   void QueueZPDReport(uint32_t report_address);
@@ -532,7 +538,7 @@ class CommandProcessor {
   // order, so the queue is indexed by the front handle.
   ZPDReport* FindZPDReport(ReportHandle report_handle);
   // Handles a strict report the guest is waiting on while the ring is empty.
-  void PrepareZPDForWait();
+  void PrepareZPDForWait(bool blocking = true);
   // Called from PrepareForWait and submission boundaries so retired reports
   // reach the guest before it loops again. Fast modes give up on a stuck front
   // report after kFastZPDRetireDeadlineMs.
