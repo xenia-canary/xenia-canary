@@ -160,7 +160,10 @@ void ReadGameConfig(const std::filesystem::path& file_path) {
 
     const auto config_key_node = config.at_path(config_key);
     if (config_key_node) {
-      config_var->LoadConfigValue(config_key_node.node());
+      // As a game config value, so it overrides the global config value
+      // without replacing it - otherwise it would be written to the global
+      // config file by SaveConfig.
+      config_var->LoadGameConfigValue(config_key_node.node());
     }
   }
   XELOGI("Loaded game config: {}", file_path);
