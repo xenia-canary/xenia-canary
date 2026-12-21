@@ -42,6 +42,10 @@
 DECLARE_bool(clear_memory_page_state);
 DECLARE_bool(readback_resolve_half_pixel_offset);
 
+DEFINE_bool(log_draw_stats, false,
+            "Log per-frame draw statistics every 30 guest frames "
+            "(benchmarking).",
+            "GPU.Debug");
 DEFINE_bool(vulkan_depth_bias_force_unorm, true,
             "Apply the depth bias in constant units on float depth buffers "
             "where VK_EXT_depth_bias_control supports it, so the bias keeps "
@@ -1500,6 +1504,22 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
   SCOPE_profile_cpu_f("gpu");
   EndZPDFrame();
 
+  if (cvars::log_draw_stats && ++draw_stats_.frames >= 30) {
+    const DrawStats& stats = draw_stats_;
+    double frames = double(stats.frames);
+    XELOGI(
+        "Draw stats per frame: {:.0f} draws, {:.0f} vertices, {:.1f} copies, "
+        "{:.1f} tessellated draws ({:.0f} vertices, max level {:.1f}), "
+        "{:.1f} geometry shader draws ({:.0f} vertices), {:.1f} memexport "
+        "draws, {:.1f} draws without rasterization",
+        stats.draws / frames, stats.vertices / frames, stats.copies / frames,
+        stats.tessellated_draws / frames, stats.tessellated_vertices / frames,
+        stats.max_tessellation_level, stats.geometry_shader_draws / frames,
+        stats.geometry_shader_vertices / frames, stats.memexport_draws / frames,
+        stats.no_rasterization_draws / frames);
+    draw_stats_ = DrawStats();
+  }
+
   ui::Presenter* presenter = graphics_system_->presenter();
   if (!presenter) {
     return;
@@ -2452,6 +2472,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       OnVIZSurveyDraw(false);
       return true;
     }
+    if (cvars::log_draw_stats) {
+      ++draw_stats_.copies;
+    }
     return IssueCopy();
   }
 
@@ -3125,6 +3148,37 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         window_offset_tiles);
     if (!UpdateBindings(vertex_shader, pixel_shader)) {
       return false;
+    }
+  }
+
+  if (cvars::log_draw_stats) {
+    uint32_t host_vertex_count =
+        primitive_processing_result.host_draw_vertex_count;
+    ++draw_stats_.draws;
+    draw_stats_.vertices += host_vertex_count;
+    if (primitive_processing_result.IsTessellated()) {
+      ++draw_stats_.tessellated_draws;
+      draw_stats_.tessellated_vertices += host_vertex_count;
+      draw_stats_.max_tessellation_level =
+          std::max(draw_stats_.max_tessellation_level,
+                   regs.Get<float>(XE_GPU_REG_VGT_HOS_MAX_TESS_LEVEL) + 1.0f);
+    } else {
+      xenos::PrimitiveType host_primitive_type =
+          primitive_processing_result.host_primitive_type;
+      if (host_primitive_type == xenos::PrimitiveType::kPointList ||
+          host_primitive_type == xenos::PrimitiveType::kQuadList ||
+          (host_primitive_type == xenos::PrimitiveType::kRectangleList &&
+           primitive_processing_result.host_vertex_shader_type !=
+               Shader::HostVertexShaderType::kRectangleListAsTriangleStrip)) {
+        ++draw_stats_.geometry_shader_draws;
+        draw_stats_.geometry_shader_vertices += host_vertex_count;
+      }
+    }
+    if (!memexport_ranges_.empty()) {
+      ++draw_stats_.memexport_draws;
+    }
+    if (!is_rasterization_done) {
+      ++draw_stats_.no_rasterization_draws;
     }
   }
 

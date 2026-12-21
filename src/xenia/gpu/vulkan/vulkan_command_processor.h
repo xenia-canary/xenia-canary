@@ -592,6 +592,22 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // submissions. Values updated in the beginning of a frame.
   uint64_t frame_current_ = 1;
   uint64_t frame_completed_ = 0;
+
+  // log_draw_stats counters, reset every time they are logged.
+  struct DrawStats {
+    uint32_t frames = 0;
+    uint64_t draws = 0;
+    uint64_t vertices = 0;
+    uint64_t copies = 0;
+    uint64_t tessellated_draws = 0;
+    uint64_t tessellated_vertices = 0;
+    float max_tessellation_level = 0.0f;
+    uint64_t geometry_shader_draws = 0;
+    uint64_t geometry_shader_vertices = 0;
+    uint64_t memexport_draws = 0;
+    uint64_t no_rasterization_draws = 0;
+  };
+  DrawStats draw_stats_;
   // Submission indices of frames that have already been submitted.
   uint64_t closed_frame_submissions_[kMaxFramesInFlight] = {};
 
