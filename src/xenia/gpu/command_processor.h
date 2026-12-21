@@ -539,6 +539,9 @@ class CommandProcessor {
   ZPDReport* FindZPDReport(ReportHandle report_handle);
   // Handles a strict report the guest is waiting on while the ring is empty.
   void PrepareZPDForWait(bool blocking = true);
+  // Applies a change of the occlusion_query mode done after the context was
+  // set up (such as by a per-game config) when no report is in flight.
+  void UpdateZPDModeIfChanged();
   // Called from PrepareForWait and submission boundaries so retired reports
   // reach the guest before it loops again. Fast modes give up on a stuck front
   // report after kFastZPDRetireDeadlineMs.

@@ -680,6 +680,8 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_XE_SWAP(uint32_t packet,
 
   Profiler::Flip();
 
+  COMMAND_PROCESSOR::UpdateZPDModeIfChanged();
+
   // Xenia-specific VdSwap hook.
   // VdSwap will post this to tell us we need to swap the screen/fire an
   // interrupt.

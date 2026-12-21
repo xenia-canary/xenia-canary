@@ -1524,6 +1524,17 @@ CommandProcessor::ZPDReport* CommandProcessor::FindZPDReport(
   return nullptr;
 }
 
+void CommandProcessor::UpdateZPDModeIfChanged() {
+  ZPDMode mode = GetZPDMode();
+  if (mode == zpd_mode_ || !zpd_reports_.empty() ||
+      zpd_current_report_.pending_segments || active_segment_.segment_active) {
+    return;
+  }
+  XELOGI("Occlusion query mode changed to \"{}\"", cvars::occlusion_query);
+  zpd_mode_ = mode;
+  fast_zpd_report_cached_deltas_.clear();
+}
+
 void CommandProcessor::PrepareZPDForWait(bool blocking) {
   ReportHandle awaited_handle = kInvalidReportHandle;
   for (const ZPDReport& report : zpd_reports_) {
