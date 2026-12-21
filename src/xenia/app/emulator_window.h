@@ -10,6 +10,7 @@
 #ifndef XENIA_APP_EMULATOR_WINDOW_H_
 #define XENIA_APP_EMULATOR_WINDOW_H_
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -279,6 +280,7 @@ class EmulatorWindow {
   void GpuClearCaches();
   void ToggleDisplayConfigDialog();
   void ToggleControllerVibration();
+  void ToggleControllerSignIn(uint8_t user_index);
   void ShowCompatibility();
   void ShowFAQ();
   void ShowBuildCommit();
@@ -317,6 +319,9 @@ class EmulatorWindow {
 
   bool emulator_initialized_ = false;
   std::atomic<bool> quit_hotkey_triggered_ = false;
+  // Profile last signed out from each slot by the controller sign-in hotkey.
+  // UI thread only.
+  std::array<uint64_t, XUserMaxUserCount> signin_hotkey_xuids_ = {};
   std::atomic<bool> disable_hotkeys_ = false;
 
   std::string base_title_;
