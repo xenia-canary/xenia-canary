@@ -72,6 +72,12 @@ DEFINE_bool(fullscreen, false, "Whether to launch the emulator in fullscreen.",
 DEFINE_bool(controller_hotkeys, false, "Hotkeys for Xbox and PS controllers.",
             "General");
 
+DEFINE_bool(controller_quit_hotkey, false,
+            "Guide + Back + Start on any controller closes the emulator, even "
+            "while a title is running (for controller-only setups such as a "
+            "frontend launched at boot). Works without controller_hotkeys.",
+            "General");
+
 DEFINE_string(
     postprocess_antialiasing, "",
     "Post-processing anti-aliasing effect to apply to the image output of the "
@@ -303,7 +309,7 @@ void EmulatorWindow::OnEmulatorInitialized() {
   }
 
   // Create a thread to listen for controller hotkeys.
-  if (cvars::controller_hotkeys) {
+  if (cvars::controller_hotkeys || cvars::controller_quit_hotkey) {
     Gamepad_HotKeys_Listener =
         threading::Thread::Create({}, [&] { GamepadHotKeys(); });
     Gamepad_HotKeys_Listener->set_name("Gamepad HotKeys Listener");
@@ -2003,6 +2009,19 @@ EmulatorWindow::ControllerHotKey EmulatorWindow::ProcessControllerHotkey(
     return Unknown_hotkey;
   }
 
+  constexpr int kQuitCombination =
+      X_INPUT_GAMEPAD_GUIDE | X_INPUT_GAMEPAD_BACK | X_INPUT_GAMEPAD_START;
+  if (cvars::controller_quit_hotkey &&
+      (buttons & kQuitCombination) == kQuitCombination) {
+    if (!quit_hotkey_triggered_.exchange(true)) {
+      XELOGI("Controller quit hotkey (Guide + Back + Start): closing");
+      app_context().CallInUIThread([this]() { window_->RequestClose(); });
+    }
+    return Unknown_hotkey;
+  }
+  if (!cvars::controller_hotkeys) {
+    return Unknown_hotkey;
+  }
   if (disable_hotkeys_.load()) {
     return Unknown_hotkey;
   }

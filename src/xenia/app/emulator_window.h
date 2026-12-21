@@ -316,6 +316,7 @@ class EmulatorWindow {
   std::unique_ptr<ui::ImmediateDrawer> immediate_drawer_;
 
   bool emulator_initialized_ = false;
+  std::atomic<bool> quit_hotkey_triggered_ = false;
   std::atomic<bool> disable_hotkeys_ = false;
 
   std::string base_title_;
