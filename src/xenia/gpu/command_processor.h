@@ -112,6 +112,11 @@ enum class GammaRampType {
 
 class CommandProcessor {
  protected:
+  // Incremented on every guest command that may synchronize GPU memory
+  // accesses (anything other than constant updates and draws), so backends can
+  // tell whether consecutive draws are separated by such a command.
+  uint64_t guest_sync_point_count_ = 0;
+
   RingBuffer
       reader_;  // chrispy: instead of having ringbuffer on stack, have it near
                 // the start of the class so we can access it via rel8. This

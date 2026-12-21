@@ -837,6 +837,9 @@ uint32_t CommandProcessor::AddMemexportReadbackRange(uint32_t address,
 void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
                                                   uint32_t value) {
   RegisterFile& regs = *register_file_;
+  // Scratch register writebacks and coherency requests may be used for
+  // synchronization.
+  ++guest_sync_point_count_;
   // Scratch register writeback.
   if (index >= XE_GPU_REG_SCRATCH_REG0 && index <= XE_GPU_REG_SCRATCH_REG7) {
     uint32_t scratch_reg = index - XE_GPU_REG_SCRATCH_REG0;

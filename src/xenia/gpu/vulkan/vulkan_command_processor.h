@@ -593,6 +593,9 @@ class VulkanCommandProcessor final : public CommandProcessor {
   uint64_t frame_current_ = 1;
   uint64_t frame_completed_ = 0;
 
+  // guest_sync_point_count_ at the last draw with memory export.
+  uint64_t memexport_draw_sync_point_count_ = UINT64_MAX;
+
   // log_draw_stats counters, reset every time they are logged.
   struct DrawStats {
     uint32_t frames = 0;

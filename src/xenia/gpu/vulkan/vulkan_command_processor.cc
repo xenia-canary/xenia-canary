@@ -42,6 +42,17 @@
 DECLARE_bool(clear_memory_page_state);
 DECLARE_bool(readback_resolve_half_pixel_offset);
 
+DEFINE_bool(
+    memexport_barriers_on_guest_sync_only, true,
+    "Between consecutive draws with memory export writing the same memory, "
+    "insert a barrier only if the guest has submitted a command that may "
+    "synchronize memory accesses between them (anything other than constant "
+    "updates and draws). The Xbox 360 GPU doesn't order the memory exports of "
+    "consecutive draws without such a command either, and a barrier after "
+    "every draw is very expensive on GPUs where it flushes the whole L2 cache "
+    "(AMD GCN 1 to 3 on RADV, for instance). Disable if particle or other "
+    "GPU-computed effects look wrong.",
+    "GPU");
 DEFINE_bool(log_draw_stats, false,
             "Log per-frame draw statistics every 30 guest frames "
             "(benchmarking).",
@@ -2987,6 +2998,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     }
   }
 
+  // Whether this draw reads or writes memory written by previous draws with
+  // memory export that hasn't been made visible by a barrier yet.
+  bool accesses_pending_guest_draw_writes = false;
   {
     uint32_t vfetch_addresses[96];
     uint32_t vfetch_sizes[96];
@@ -3061,6 +3075,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
               vfetch_addresses[i] << 2, vfetch_sizes[i] << 2);
           return false;
         }
+        accesses_pending_guest_draw_writes |=
+            shared_memory_->AreGuestDrawWritesPending(vfetch_addresses[i] << 2,
+                                                      vfetch_sizes[i] << 2);
       }
     }
   }
@@ -3071,6 +3088,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
     uint32_t memexport_range_base_bytes = memexport_range.base_address_dwords
                                           << 2;
+    accesses_pending_guest_draw_writes |=
+        shared_memory_->AreGuestDrawWritesPending(memexport_range_base_bytes,
+                                                  memexport_range.size_bytes);
     if (!shared_memory_->RequestRange(memexport_range_base_bytes,
                                       memexport_range.size_bytes)) {
       XELOGE(
@@ -3120,10 +3140,37 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // when memexports should be awaited instead of inserting the barrier in Use
   // every time if memory export was done in the previous draw?
   if (memexport_extent_start < memexport_extent_end) {
-    shared_memory_->Use(
-        VulkanSharedMemory::Usage::kGuestDrawReadWrite,
-        std::make_pair(memexport_extent_start,
-                       memexport_extent_end - memexport_extent_start));
+    // Index data fetched by the GPU directly from the shared memory.
+    if (primitive_processing_result.index_buffer_type ==
+            PrimitiveProcessor::ProcessedIndexBufferType::kGuestDMA ||
+        primitive_processing_result.index_buffer_type ==
+            PrimitiveProcessor::ProcessedIndexBufferType::kHostBuiltinForDMA) {
+      uint32_t index_size =
+          primitive_processing_result.host_index_format ==
+                      xenos::IndexFormat::kInt16 &&
+                  primitive_processing_result.index_buffer_type ==
+                      PrimitiveProcessor::ProcessedIndexBufferType::kGuestDMA
+              ? sizeof(uint16_t)
+              : sizeof(uint32_t);
+      accesses_pending_guest_draw_writes |=
+          shared_memory_->AreGuestDrawWritesPending(
+              primitive_processing_result.guest_index_base,
+              primitive_processing_result.host_draw_vertex_count * index_size);
+    }
+    std::pair<uint32_t, uint32_t> memexport_extent(
+        memexport_extent_start, memexport_extent_end - memexport_extent_start);
+    // Writes of draws not accessing the memory written by the previous ones
+    // never need to be ordered with them. Otherwise, follow the guest
+    // synchronization.
+    if (!accesses_pending_guest_draw_writes ||
+        (cvars::memexport_barriers_on_guest_sync_only &&
+         guest_sync_point_count_ == memexport_draw_sync_point_count_)) {
+      shared_memory_->UseGuestDrawReadWriteUnordered(memexport_extent);
+    } else {
+      shared_memory_->Use(VulkanSharedMemory::Usage::kGuestDrawReadWrite,
+                          memexport_extent);
+    }
+    memexport_draw_sync_point_count_ = guest_sync_point_count_;
   } else {
     shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
   }
