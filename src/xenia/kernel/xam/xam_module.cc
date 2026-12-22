@@ -10,6 +10,7 @@
 #include "xenia/kernel/xam/xam_module.h"
 
 #include "xenia/base/math.h"
+#include "xenia/base/string.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/xam/xam_private.h"
 
@@ -102,9 +103,9 @@ void XamModule::ResolveNextTitlePath() {
   std::filesystem::path host_path = loader_data_.host_path;
   std::string& launch_path = loader_data_.launch_path;
 
-  auto remove_prefix = [&launch_path](std::string_view prefix) {
-    if (xe::utf8::lower_ascii(launch_path)
-            .starts_with(xe::utf8::lower_ascii(prefix))) {
+  auto remove_prefix = [&launch_path](const std::string& prefix) {
+    if (xe_strncasecmp(launch_path.c_str(), prefix.c_str(), prefix.size()) ==
+        0) {
       launch_path = launch_path.substr(prefix.length());
     }
   };
