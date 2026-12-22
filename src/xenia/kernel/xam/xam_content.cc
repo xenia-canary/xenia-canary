@@ -885,7 +885,7 @@ dword_result_t xeXamContentLaunchImage(dword_t user_index,
         fmt::format("GAME:/Content/0000000000000000/{:08X}/{:08X}/{}",
                     content_data.title_id.get(),
                     static_cast<uint32_t>(content_data.content_type.get()),
-                    content_data.file_name());
+                    xe::ensure_utf8(content_data.file_name()));
 
     entry = kernel_state()->file_system()->ResolvePath(package_path);
   } else {

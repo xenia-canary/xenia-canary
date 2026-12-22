@@ -234,7 +234,7 @@ std::filesystem::path ContentManager::ResolvePackagePath(
     auto package_root =
         ResolvePackageRoot(used_xuid, title_id, data.content_type);
     std::string final_name = xe::string_util::trim(data.file_name());
-    return package_root / xe::to_path(final_name);
+    return package_root / xe::to_path(xe::ensure_utf8(final_name));
   };
 
   if (data.content_type == XContentType::kPublisher) {
