@@ -137,7 +137,7 @@ class ObjectTable {
   uint32_t last_free_entry_ = 0;
   uint32_t last_free_host_entry_ = 0;
   uint64_t next_handle_generation_ = 0;
-  std::unordered_map<string_key_case, X_HANDLE> name_table_;
+  std::unordered_map<string_key_insensitive, X_HANDLE> name_table_;
 };
 
 // Generic lookup

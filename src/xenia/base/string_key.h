@@ -86,37 +86,12 @@ struct string_key_insensitive : internal::string_key_base {
                });
   }
 
-  size_t hash() const { return utf8::hash_fnv1a(view()); }
+  size_t hash() const { return utf8::hash_fnv1a_case(view()); }
 
   struct Hash {
     size_t operator()(const string_key_insensitive& t) const {
       return t.hash();
     }
-  };
-};
-
-struct string_key_case : internal::string_key_base {
- public:
-  explicit string_key_case(const std::string_view value)
-      : string_key_base(value) {}
-  explicit string_key_case(std::string value) : string_key_base(value) {}
-
-  static string_key_case create(const std::string_view value) {
-    return string_key_case(std::string(value));
-  }
-
-  static string_key_case create(std::string value) {
-    return string_key_case(value);
-  }
-
-  bool operator==(const string_key_case& other) const {
-    return utf8::equal_case(other.view(), view());
-  }
-
-  size_t hash() const { return utf8::hash_fnv1a_case(view()); }
-
-  struct Hash {
-    size_t operator()(const string_key_case& t) const { return t.hash(); }
   };
 };
 
@@ -131,13 +106,6 @@ struct hash<xe::string_key> {
 template <>
 struct hash<xe::string_key_insensitive> {
   std::size_t operator()(const xe::string_key_insensitive& t) const {
-    return t.hash();
-  }
-};
-
-template <>
-struct hash<xe::string_key_case> {
-  std::size_t operator()(const xe::string_key_case& t) const {
     return t.hash();
   }
 };
