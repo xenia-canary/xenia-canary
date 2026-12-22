@@ -264,13 +264,8 @@ class CodeCacheBase : public CodeCache {
     self().OnCodePlaced(guest_address, function_info, code_execute_address,
                         func_info.code_size.total);
 
-    // Fix up indirection table.
-    if (guest_address && indirection_table_base_) {
-      uint32_t* indirection_slot = reinterpret_cast<uint32_t*>(
-          indirection_table_base_ + (guest_address - kIndirectionTableBase));
-      *indirection_slot =
-          uint32_t(reinterpret_cast<uint64_t>(code_execute_address));
-    }
+    // The assembler adds the indirection once the code is relocated. Other
+    // threads can run the code as soon as it's there.
   }
 
   uint32_t PlaceData(const void* data, size_t length) {
