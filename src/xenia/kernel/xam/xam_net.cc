@@ -753,6 +753,22 @@ dword_result_t NetDll_XHttpOpen_entry(dword_t caller, lpstring_t user_agent,
 }
 DECLARE_XAM_EXPORT1(NetDll_XHttpOpen, kNetworking, kStub);
 
+dword_result_t NetDll_XHttpConnect_entry(dword_t caller, dword_t session_handle,
+                                         lpstring_t server_name, dword_t port,
+                                         dword_t flags) {
+  // XHttpOpen always fails, so there is never a valid session.
+  XThread::SetLastError(12018);  // ERROR_XHTTP_INCORRECT_HANDLE_TYPE
+  return 0;
+}
+DECLARE_XAM_EXPORT1(NetDll_XHttpConnect, kNetworking, kStub);
+
+dword_result_t NetDll_XHttpDoWork_entry(dword_t caller, dword_t session_handle,
+                                        dword_t wait_ms) {
+  XThread::SetLastError(12018);  // ERROR_XHTTP_INCORRECT_HANDLE_TYPE
+  return 0;
+}
+DECLARE_XAM_EXPORT2(NetDll_XHttpDoWork, kNetworking, kStub, kHighFrequency);
+
 dword_result_t NetDll_socket_entry(dword_t caller, dword_t af, dword_t type,
                                    dword_t protocol) {
   XSocket* socket = new XSocket(kernel_state());
