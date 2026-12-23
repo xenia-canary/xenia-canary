@@ -209,6 +209,43 @@ TEST_CASE("PhysicalHeap vE0000000 AllocRange alignment", "[memory]") {
   }
 }
 
+TEST_CASE("PhysicalHeap aligned allocations keep the one above intact",
+          "[memory]") {
+  VirtualHeap parent;
+  parent.Initialize(nullptr, nullptr, HeapType::kGuestPhysical, 0x00000000,
+                    0x20000000, 4096);
+
+  PhysicalHeap heap;
+  heap.Initialize(nullptr, nullptr, HeapType::kGuestPhysical, 0xE0000000,
+                  0x1FD00000, 4096, &parent);
+
+  const bool use_range = GENERATE(false, true);
+
+  for (uint32_t i = 0; i < 8; ++i) {
+    uint32_t neighbor = 0;
+    REQUIRE(heap.Alloc(0x1000, 0x1000, kMemoryAllocationReserve,
+                       kMemoryProtectRead, true, &neighbor));
+
+    uint32_t aligned = 0;
+
+    if (use_range) {
+      REQUIRE(heap.AllocRange(0xE0000000, 0xFFCFFFFF, 0x1000, 0x20000,
+                              kMemoryAllocationReserve, kMemoryProtectRead,
+                              true, &aligned));
+    } else {
+      REQUIRE(heap.Alloc(0x1000, 0x20000, kMemoryAllocationReserve,
+                         kMemoryProtectRead, true, &aligned));
+    }
+
+    uint32_t size = 0;
+    REQUIRE(heap.QuerySize(aligned, &size));
+    REQUIRE(size == 0x1000);
+    REQUIRE(heap.Release(aligned));
+    REQUIRE(heap.QuerySize(neighbor, &size));
+    REQUIRE(size == 0x1000);
+  }
+}
+
 TEST_CASE("PhysicalHeap::AllocRange stays within the requested range",
           "[memory]") {
   VirtualHeap parent;

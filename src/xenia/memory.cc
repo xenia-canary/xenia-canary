@@ -2145,9 +2145,11 @@ bool PhysicalHeap::Alloc(uint32_t size, uint32_t alignment,
     return false;
   }
   // Only the physical address has the requested alignment. The virtual one may
-  // be offset from it, so pin it with page alignment.
-  if (!BaseHeap::AllocFixed(address, xe::align(size, alignment), page_size_,
-                            allocation_type, protect)) {
+  // be offset from it, so pin it with page alignment. Don't round the size up
+  // to the alignment, the parent only reserved the size, so the pages past it
+  // may belong to another allocation.
+  if (!BaseHeap::AllocFixed(address, size, page_size_, allocation_type,
+                            protect)) {
     XELOGE(
         "PhysicalHeap::Alloc unable to pin physical memory in physical heap");
     parent_heap_->Release(parent_address);
@@ -2243,8 +2245,8 @@ bool PhysicalHeap::AllocRange(uint32_t low_address, uint32_t high_address,
     parent_heap_->Release(parent_address);
     return false;
   }
-  if (!BaseHeap::AllocFixed(address, xe::align(size, alignment), page_size_,
-                            allocation_type, protect)) {
+  if (!BaseHeap::AllocFixed(address, size, page_size_, allocation_type,
+                            protect)) {
     XELOGE(
         "PhysicalHeap::AllocRange unable to pin physical memory in physical "
         "heap");
