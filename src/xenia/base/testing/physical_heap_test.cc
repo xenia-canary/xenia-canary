@@ -211,12 +211,14 @@ TEST_CASE("PhysicalHeap vE0000000 AllocRange alignment", "[memory]") {
 
 TEST_CASE("PhysicalHeap aligned allocations keep the one above intact",
           "[memory]") {
+  // Release goes through the memory's invalidation callbacks.
+  Memory memory;
   VirtualHeap parent;
   parent.Initialize(nullptr, nullptr, HeapType::kGuestPhysical, 0x00000000,
                     0x20000000, 4096);
 
   PhysicalHeap heap;
-  heap.Initialize(nullptr, nullptr, HeapType::kGuestPhysical, 0xE0000000,
+  heap.Initialize(&memory, nullptr, HeapType::kGuestPhysical, 0xE0000000,
                   0x1FD00000, 4096, &parent);
 
   const bool use_range = GENERATE(false, true);
