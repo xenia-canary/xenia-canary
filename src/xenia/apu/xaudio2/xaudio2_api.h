@@ -294,6 +294,15 @@ DECLARE_INTERFACE_(IXAudio2_8MasteringVoice, IXAudio2Voice) {
   STDMETHOD(GetChannelMask)(DWORD* pChannelmask) = 0;
 };
 
+DECLARE_INTERFACE(IXAudio2EngineCallback) {
+  // Called just before an audio processing pass begins.
+  STDMETHOD_(void, OnProcessingPassStart)() = 0;
+  STDMETHOD_(void, OnProcessingPassEnd)() = 0;
+  // Called when the engine has to be closed down, such as when the output
+  // device is lost. Queued buffers will not be played.
+  STDMETHOD_(void, OnCriticalError)(HRESULT Error) = 0;
+};
+
 DECLARE_INTERFACE(IXAudio2VoiceCallback) {
   // Called just before this voice's processing pass begins.
   STDMETHOD_(void, OnVoiceProcessingPassStart)(UINT32 BytesRequired) = 0;
