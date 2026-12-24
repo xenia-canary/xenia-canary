@@ -128,6 +128,33 @@ TEST_CASE("GUEST_TRAMPOLINE_BASIC", "[backend]") {
   processor->backend()->FreeGuestTrampoline(trampoline_addr);
 }
 
+TEST_CASE("GUEST_TRAMPOLINE_CALL", "[backend]") {
+  trampoline_received_arg1 = nullptr;
+  trampoline_received_arg2 = nullptr;
+
+  TestFunction test([](HIRBuilder& b) {
+    b.CallIndirect(LoadGPR(b, 10));
+    b.Return();
+  });
+
+  void* tag1 = reinterpret_cast<void*>(uintptr_t(0x1111222233334444));
+  void* tag2 = reinterpret_cast<void*>(uintptr_t(0x5555666677778888));
+
+  // The test function uses the address of the first short-term one.
+  auto* backend = test.processors[0]->backend();
+  const uint32_t trampoline_addr =
+      backend->CreateGuestTrampoline(TrampolineCallback, tag1, tag2, true);
+
+  test.Run([&](PPCContext* ctx) { ctx->r[10] = trampoline_addr; },
+           [&](PPCContext* ctx) {
+             REQUIRE(trampoline_received_arg1 == tag1);
+             REQUIRE(trampoline_received_arg2 == tag2);
+             REQUIRE(ctx->r[3] == 0xCAFEBABE);
+           });
+
+  backend->FreeGuestTrampoline(trampoline_addr);
+}
+
 // =============================================================================
 // Host -> Guest -> Host round-trip via BuiltinFunction (GuestToHostThunk)
 // =============================================================================
