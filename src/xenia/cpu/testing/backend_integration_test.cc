@@ -16,6 +16,9 @@
 #include "xenia/base/platform.h"
 #if XE_ARCH_AMD64
 #include "xenia/cpu/backend/x64/x64_backend.h"
+#include "xenia/cpu/mmio_handler.h"
+// NOTE: must be included last as it expects windows.h to already be included.
+#include "third_party/xbyak/xbyak/xbyak.h"
 #elif XE_ARCH_ARM64
 #include "xenia/cpu/backend/a64/a64_backend.h"
 #endif
@@ -374,6 +377,71 @@ TEST_CASE("VEC_PRESERVATION_ACROSS_HOST_CALL", "[backend]") {
 
   memory->SystemHeapFree(stack_address);
 }
+
+#if XE_ARCH_AMD64
+// =============================================================================
+// VEC register preservation across a host call in the middle of a block
+// =============================================================================
+// CallExtern ends its block, but MMIO accesses call the host with values live
+// in the allocated registers.
+TEST_CASE("VEC_PRESERVATION_ACROSS_MID_BLOCK_HOST_CALL", "[backend]") {
+  // As many as X64Emitter allocates.
+  constexpr int kVecCount = 12;
+#if XE_PLATFORM_WIN32
+  constexpr int kVolatileXmmCount = 6;
+#else
+  constexpr int kVolatileXmmCount = 16;
+#endif
+
+  // Clobbers the volatile registers and returns the stack misalignment.
+  Xbyak::CodeGenerator read;
+  read.mov(read.eax, read.esp);
+  read.and_(read.eax, 0xF);
+
+  for (int i = 0; i < kVolatileXmmCount; ++i) {
+    const Xbyak::Xmm xmm(i);
+    read.vpcmpeqd(xmm, xmm, xmm);
+  }
+
+  read.ret();
+
+  MMIORange range = {};
+  range.read = read.getCode<MMIOReadCallback>();
+
+  TestFunction test([&range](HIRBuilder& b) {
+    Value* vecs[kVecCount];
+
+    for (int i = 0; i < kVecCount; ++i) {
+      vecs[i] = LoadVR(b, 32 + i);
+    }
+
+    auto value = b.LoadMmio(&range, 0x7FC80000, INT32_TYPE);
+
+    for (int i = 0; i < kVecCount; ++i) {
+      StoreVR(b, 64 + i, vecs[i]);
+    }
+
+    StoreGPR(b, 3, b.ZeroExtend(b.ByteSwap(value), INT64_TYPE));
+    b.Return();
+  });
+
+  test.Run(
+      [](PPCContext* ctx) {
+        for (int i = 0; i < kVecCount; ++i) {
+          ctx->v[32 + i] = vec128i(i + 1);
+        }
+      },
+      [](PPCContext* ctx) {
+        for (int i = 0; i < kVecCount; ++i) {
+          CAPTURE(i);
+          REQUIRE(ctx->v[64 + i] == vec128i(i + 1));
+        }
+
+        // Aligned to 16 bytes before the return address was pushed.
+        REQUIRE(ctx->r[3] == 8);
+      });
+}
+#endif  // XE_ARCH_AMD64
 
 // =============================================================================
 // Basic guest code execution — context load/store round-trip

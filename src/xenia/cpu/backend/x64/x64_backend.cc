@@ -1764,7 +1764,7 @@ void X64HelperEmitter::EmitSaveVolatileRegs() {
   // mov(qword[rsp + offsetof(StackLayout::Thunk, r[0])], rax);
   mov(qword[rsp + offsetof(StackLayout::Thunk, r[1])], rcx);
   mov(qword[rsp + offsetof(StackLayout::Thunk, r[2])], rdx);
-#if XE_PLATFORM_LINUX
+#if !XE_PLATFORM_WIN32
   mov(qword[rsp + offsetof(StackLayout::Thunk, r[3])], rsi);
   mov(qword[rsp + offsetof(StackLayout::Thunk, r[4])], rdi);
 #endif
@@ -1779,13 +1779,26 @@ void X64HelperEmitter::EmitSaveVolatileRegs() {
   vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[3])], xmm3);
   vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[4])], xmm4);
   vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[5])], xmm5);
+#if !XE_PLATFORM_WIN32
+  // All XMM registers are volatile in SysV.
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[6])], xmm6);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[7])], xmm7);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[8])], xmm8);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[9])], xmm9);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[10])], xmm10);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[11])], xmm11);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[12])], xmm12);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[13])], xmm13);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[14])], xmm14);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[15])], xmm15);
+#endif
 }
 
 void X64HelperEmitter::EmitLoadVolatileRegs() {
   // mov(rax, qword[rsp + offsetof(StackLayout::Thunk, r[0])]);
   mov(rcx, qword[rsp + offsetof(StackLayout::Thunk, r[1])]);
   mov(rdx, qword[rsp + offsetof(StackLayout::Thunk, r[2])]);
-#if XE_PLATFORM_LINUX
+#if !XE_PLATFORM_WIN32
   mov(rsi, qword[rsp + offsetof(StackLayout::Thunk, r[3])]);
   mov(rdi, qword[rsp + offsetof(StackLayout::Thunk, r[4])]);
 #endif
@@ -1800,6 +1813,18 @@ void X64HelperEmitter::EmitLoadVolatileRegs() {
   vmovups(xmm3, qword[rsp + offsetof(StackLayout::Thunk, xmm[3])]);
   vmovups(xmm4, qword[rsp + offsetof(StackLayout::Thunk, xmm[4])]);
   vmovups(xmm5, qword[rsp + offsetof(StackLayout::Thunk, xmm[5])]);
+#if !XE_PLATFORM_WIN32
+  vmovups(xmm6, qword[rsp + offsetof(StackLayout::Thunk, xmm[6])]);
+  vmovups(xmm7, qword[rsp + offsetof(StackLayout::Thunk, xmm[7])]);
+  vmovups(xmm8, qword[rsp + offsetof(StackLayout::Thunk, xmm[8])]);
+  vmovups(xmm9, qword[rsp + offsetof(StackLayout::Thunk, xmm[9])]);
+  vmovups(xmm10, qword[rsp + offsetof(StackLayout::Thunk, xmm[10])]);
+  vmovups(xmm11, qword[rsp + offsetof(StackLayout::Thunk, xmm[11])]);
+  vmovups(xmm12, qword[rsp + offsetof(StackLayout::Thunk, xmm[12])]);
+  vmovups(xmm13, qword[rsp + offsetof(StackLayout::Thunk, xmm[13])]);
+  vmovups(xmm14, qword[rsp + offsetof(StackLayout::Thunk, xmm[14])]);
+  vmovups(xmm15, qword[rsp + offsetof(StackLayout::Thunk, xmm[15])]);
+#endif
 }
 
 void X64HelperEmitter::EmitSaveNonvolatileRegs() {
