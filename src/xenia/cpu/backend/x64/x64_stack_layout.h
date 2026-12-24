@@ -39,9 +39,9 @@ class StackLayout {
    *  +------------------+------------------+
    *  | rcx (Win32)      | rdx              | rsp + 0x028
    *  +------------------+------------------+
-   *  | rsi (Win32)      | rsi (Linux)      | rsp + 0x030
+   *  | rsi (Win32)      | rsi (SysV)       | rsp + 0x030
    *  +------------------+------------------+
-   *  | rdi (Win32)      | rdi (Linux)      | rsp + 0x038
+   *  | rdi (Win32)      | rdi (SysV)       | rsp + 0x038
    *  +------------------+------------------+
    *  | r12              | r8               | rsp + 0x040
    *  +------------------+------------------+
@@ -69,29 +69,56 @@ class StackLayout {
    *  | xmm11 (Win32)    | xmm5             | rsp + 0x0B0
    *  |                  |                  |
    *  +------------------+------------------+
-   *  | xmm12 (Win32)    | (unused)         | rsp + 0x0C0
+   *  | xmm12 (Win32)    | xmm6 (SysV)      | rsp + 0x0C0
    *  |                  |                  |
    *  +------------------+------------------+
-   *  | xmm13 (Win32)    | (unused)         | rsp + 0x0D0
+   *  | xmm13 (Win32)    | xmm7 (SysV)      | rsp + 0x0D0
    *  |                  |                  |
    *  +------------------+------------------+
-   *  | xmm14 (Win32)    | (unused)         | rsp + 0x0E0
+   *  | xmm14 (Win32)    | xmm8 (SysV)      | rsp + 0x0E0
    *  |                  |                  |
    *  +------------------+------------------+
-   *  | xmm15 (Win32)    | (unused)         | rsp + 0x0F0
+   *  | xmm15 (Win32)    | xmm9 (SysV)      | rsp + 0x0F0
    *  |                  |                  |
    *  +------------------+------------------+
-   *  | (return address) | (return address) | rsp + 0x100
+   *  | (not in Win32)   | xmm10 (SysV)     | rsp + 0x100
+   *  |                  |                  |
    *  +------------------+------------------+
-   *  | (rcx home)       | (rcx home)       | rsp + 0x108
+   *  | (not in Win32)   | xmm11 (SysV)     | rsp + 0x110
+   *  |                  |                  |
    *  +------------------+------------------+
-   *  | (rdx home)       | (rdx home)       | rsp + 0x110
+   *  | (not in Win32)   | xmm12 (SysV)     | rsp + 0x120
+   *  |                  |                  |
+   *  +------------------+------------------+
+   *  | (not in Win32)   | xmm13 (SysV)     | rsp + 0x130
+   *  |                  |                  |
+   *  +------------------+------------------+
+   *  | (not in Win32)   | xmm14 (SysV)     | rsp + 0x140
+   *  |                  |                  |
+   *  +------------------+------------------+
+   *  | (not in Win32)   | xmm15 (SysV)     | rsp + 0x150
+   *  |                  |                  |
+   *  +------------------+------------------+
+   *  | (padding)        | (padding)        | Win32: rsp + 0x100, SysV: 0x160
+   *  +------------------+------------------+
+   *  | (return address) | (return address) | Win32: rsp + 0x108, SysV: 0x168
+   *  +------------------+------------------+
+   *  | (rcx home)       | (unused)         | Win32: rsp + 0x110
+   *  +------------------+------------------+
+   *  | (rdx home)       | (unused)         | Win32: rsp + 0x118
    *  +------------------+------------------+
    */
+#if XE_PLATFORM_WIN32
+  // Nonvolatile xmm6-xmm15, or volatile xmm0-xmm5.
+  static constexpr size_t THUNK_XMM_COUNT = 10;
+#else
+  // Volatile xmm0-xmm15, there are no nonvolatile ones.
+  static constexpr size_t THUNK_XMM_COUNT = 16;
+#endif
   XEPACKEDSTRUCT(Thunk, {
     uint64_t arg_temp[3];
     uint64_t r[9];
-    vec128_t xmm[10];
+    vec128_t xmm[THUNK_XMM_COUNT];
   });
   static_assert(sizeof(Thunk) % 16 == 0,
                 "sizeof(Thunk) must be a multiple of 16!");
