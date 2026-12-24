@@ -1192,6 +1192,39 @@ LRESULT Win32Window::WndProc(HWND hWnd, UINT message, WPARAM wParam,
         }
       }
     } break;
+    case WM_GETDPISCALEDSIZE: {
+      // By default, the entire window rectangle is scaled linearly, but the
+      // non-client area isn't, so the client area would get a slightly
+      // different size and aspect ratio. Scale only the client area instead.
+      if (IsFullscreen() || IsZoomed(hwnd_)) {
+        break;
+      }
+
+      RECT rect;
+      if (!GetClientRect(hwnd_, &rect)) {
+        break;
+      }
+
+      const UINT new_dpi = UINT(wParam);
+
+      // Rounding to the nearest so moving between monitors back and forth
+      // doesn't gradually change the size.
+      rect.right = ConvertPositionDpi(rect.right, new_dpi, dpi_);
+      rect.bottom = ConvertPositionDpi(rect.bottom, new_dpi, dpi_);
+
+      if (!AdjustWindowRectangle(rect, GetWindowLong(hwnd_, GWL_STYLE),
+                                 BOOL(GetMainMenu() != nullptr),
+                                 GetWindowLong(hwnd_, GWL_EXSTYLE), new_dpi)) {
+        break;
+      }
+
+      auto new_size = reinterpret_cast<SIZE*>(lParam);
+      new_size->cx = rect.right - rect.left;
+      new_size->cy = rect.bottom - rect.top;
+
+      return TRUE;
+    } break;
+
     case WM_DPICHANGED: {
       // Note that for some reason, WM_DPICHANGED is not sent when the window is
       // borderless fullscreen with per-monitor DPI awareness v1.
