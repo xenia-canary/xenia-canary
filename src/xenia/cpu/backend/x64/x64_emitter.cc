@@ -797,13 +797,11 @@ void X64Emitter::CallIndirect(const hir::Instr* instr, const Xbyak::Reg64& reg,
   } else {
     // Old-style resolve.
     // Not too important because indirection table is almost always available.
-    mov(edx, reg.cvt32());
+    mov(GetNativeParam(0).cvt32(), reg.cvt32());
     if (cvars::enable_host_guest_stack_synchronization && is_tail_return) {
-      bts(rdx, 32);
+      bts(GetNativeParam(0), 32);
     }
-    mov(rax, reinterpret_cast<uint64_t>(ResolveFunction));
-    mov(rcx, GetContextReg());
-    call(rax);
+    CallNative(&ResolveFunction);
   }
 
   // Actually jump/call to rax.

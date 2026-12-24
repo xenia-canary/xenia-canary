@@ -16,6 +16,7 @@
 #include "xenia/base/platform.h"
 #if XE_ARCH_AMD64
 #include "xenia/cpu/backend/x64/x64_backend.h"
+#include "xenia/cpu/backend/x64/x64_code_cache.h"
 #elif XE_ARCH_ARM64
 #include "xenia/cpu/backend/a64/a64_backend.h"
 #endif
@@ -124,6 +125,173 @@ TEST_CASE("GUEST_TRAMPOLINE_BASIC", "[backend]") {
   // Clean up the trampoline.
   processor->backend()->FreeGuestTrampoline(trampoline_addr);
 }
+
+// Calls a trampoline from guest code, which must reach the callback with the
+// right arguments and return with the context and the membase intact.
+static ppc::PPCContext* trampoline_received_context = nullptr;
+
+static void TrampolineRecordingCallback(ppc::PPCContext* ctx, void* userarg1,
+                                        void* userarg2) {
+  // Checked by the test, as the context can't be trusted yet.
+  trampoline_received_context = ctx;
+  trampoline_received_arg1 = userarg1;
+  trampoline_received_arg2 = userarg2;
+  auto* thread_state = ThreadState::Get();
+  if (thread_state && ctx == thread_state->context()) {
+    ctx->r[3] = ctx->r[4] + 1;
+  }
+}
+
+TEST_CASE("GUEST_TRAMPOLINE_CALL", "[backend]") {
+  trampoline_received_context = nullptr;
+  trampoline_received_arg1 = nullptr;
+  trampoline_received_arg2 = nullptr;
+
+  auto memory = std::make_unique<Memory>();
+  memory->Initialize();
+
+  std::unique_ptr<xe::cpu::backend::Backend> backend;
+#if XE_ARCH_AMD64
+  backend.reset(new xe::cpu::backend::x64::X64Backend());
+#elif XE_ARCH_ARM64
+  backend.reset(new xe::cpu::backend::a64::A64Backend());
+#endif
+  REQUIRE(backend);
+
+  auto processor = std::make_unique<Processor>(memory.get(), nullptr);
+  processor->Setup(std::move(backend));
+
+  // Outside of the range of the trampolines.
+  constexpr uint32_t kFunctionAddress = 0x82000000;
+  auto module = std::make_unique<TestModule>(
+      processor.get(), "Test",
+      [](uint32_t address) { return address == kFunctionAddress; },
+      [](HIRBuilder& b) {
+        b.CallIndirect(LoadGPR(b, 10));
+        // Uses the context and the membase after the call.
+        StoreGPR(b, 5, LoadGPR(b, 3));
+        b.Store(LoadGPR(b, 11), LoadGPR(b, 3));
+        b.Return();
+        return true;
+      },
+      /*skip_cf_simplification=*/true);
+  processor->AddModule(std::move(module));
+  processor->backend()->CommitExecutableRange(kFunctionAddress,
+                                              kFunctionAddress + 0x10000);
+
+  void* tag1 =
+      reinterpret_cast<void*>(static_cast<uintptr_t>(0x1111222233334444));
+  void* tag2 =
+      reinterpret_cast<void*>(static_cast<uintptr_t>(0x5555666677778888));
+  uint32_t trampoline_addr = processor->backend()->CreateGuestTrampoline(
+      TrampolineRecordingCallback, tag1, tag2, false);
+
+  auto fn = processor->ResolveFunction(kFunctionAddress);
+  REQUIRE(fn != nullptr);
+
+  uint32_t stack_size = 64 * 1024;
+  uint32_t stack_address = memory->SystemHeapAlloc(stack_size);
+  uint32_t result_address = memory->SystemHeapAlloc(sizeof(uint64_t));
+  auto* result = memory->TranslateVirtual<uint64_t*>(result_address);
+  *result = 0;
+  auto thread_state = std::make_unique<ThreadState>(processor.get(), 0x100,
+                                                    stack_address + stack_size);
+  auto ctx = thread_state->context();
+  ctx->lr = 0xBCBCBCBC;
+  ctx->r[3] = 0;
+  ctx->r[4] = 0x123456789ABCDEF0;
+  ctx->r[5] = 0;
+  ctx->r[10] = trampoline_addr;
+  ctx->r[11] = result_address;
+
+  fn->Call(thread_state.get(), uint32_t(ctx->lr));
+
+  REQUIRE(trampoline_received_context == ctx);
+  REQUIRE(trampoline_received_arg1 == tag1);
+  REQUIRE(trampoline_received_arg2 == tag2);
+  REQUIRE(ctx->r[3] == 0x123456789ABCDEF1);
+  REQUIRE(ctx->r[5] == 0x123456789ABCDEF1);
+  REQUIRE(*result == 0x123456789ABCDEF1);
+
+  processor->backend()->FreeGuestTrampoline(trampoline_addr);
+  memory->SystemHeapFree(result_address);
+  memory->SystemHeapFree(stack_address);
+}
+
+#if XE_ARCH_AMD64
+// Without the indirection table, indirect calls resolve their target through a
+// direct call of ResolveFunction.
+TEST_CASE("CALL_INDIRECT_WITHOUT_INDIRECTION_TABLE", "[backend]") {
+  auto memory = std::make_unique<Memory>();
+  memory->Initialize();
+
+  // Occupy the address of the table so that the backend can't allocate it.
+  void* const table_address = reinterpret_cast<void*>(uintptr_t(0x80000000));
+  constexpr size_t kReservedSize = 0x10000;
+  void* reserved = xe::memory::AllocFixed(table_address, kReservedSize,
+                                          xe::memory::AllocationType::kReserve,
+                                          xe::memory::PageAccess::kNoAccess);
+  REQUIRE(reserved == table_address);
+
+  auto processor = std::make_unique<Processor>(memory.get(), nullptr);
+  auto* backend = new xe::cpu::backend::x64::X64Backend();
+  bool is_setup =
+      processor->Setup(std::unique_ptr<xe::cpu::backend::Backend>(backend));
+  xe::memory::DeallocFixed(reserved, kReservedSize,
+                           xe::memory::DeallocationType::kRelease);
+  REQUIRE(is_setup);
+  REQUIRE_FALSE(backend->code_cache()->has_indirection_table());
+
+  processor->AddModule(std::make_unique<TestModule>(
+      processor.get(), "Caller",
+      [](uint32_t address) { return address == 0x82000000; },
+      [](HIRBuilder& b) {
+        b.CallIndirect(LoadGPR(b, 10));
+        // Uses the context and the membase after the call.
+        StoreGPR(b, 5, LoadGPR(b, 3));
+        b.Store(LoadGPR(b, 11), LoadGPR(b, 3));
+        b.Return();
+        return true;
+      },
+      /*skip_cf_simplification=*/true));
+  processor->AddModule(std::make_unique<TestModule>(
+      processor.get(), "Callee",
+      [](uint32_t address) { return address == 0x82010000; },
+      [](HIRBuilder& b) {
+        StoreGPR(b, 3, b.Add(LoadGPR(b, 4), b.LoadConstantUint64(1)));
+        b.Return();
+        return true;
+      },
+      /*skip_cf_simplification=*/true));
+
+  auto fn = processor->ResolveFunction(0x82000000);
+  REQUIRE(fn != nullptr);
+
+  uint32_t stack_size = 64 * 1024;
+  uint32_t stack_address = memory->SystemHeapAlloc(stack_size);
+  uint32_t result_address = memory->SystemHeapAlloc(sizeof(uint64_t));
+  auto* result = memory->TranslateVirtual<uint64_t*>(result_address);
+  *result = 0;
+  auto thread_state = std::make_unique<ThreadState>(processor.get(), 0x100,
+                                                    stack_address + stack_size);
+  auto ctx = thread_state->context();
+  ctx->lr = 0xBCBCBCBC;
+  ctx->r[3] = 0;
+  ctx->r[4] = 0x123456789ABCDEF0;
+  ctx->r[5] = 0;
+  ctx->r[10] = 0x82010000;
+  ctx->r[11] = result_address;
+
+  fn->Call(thread_state.get(), uint32_t(ctx->lr));
+
+  REQUIRE(ctx->r[3] == 0x123456789ABCDEF1);
+  REQUIRE(ctx->r[5] == 0x123456789ABCDEF1);
+  REQUIRE(*result == 0x123456789ABCDEF1);
+
+  memory->SystemHeapFree(result_address);
+  memory->SystemHeapFree(stack_address);
+}
+#endif
 
 // =============================================================================
 // Host -> Guest -> Host round-trip via BuiltinFunction (GuestToHostThunk)
