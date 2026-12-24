@@ -11,10 +11,12 @@
 #define XENIA_APU_XAUDIO2_XAUDIO2_AUDIO_DRIVER_H_
 
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 
 #include "xenia/apu/audio_driver.h"
+#include "xenia/apu/pacing_audio_driver.h"
 #include "xenia/apu/xaudio2/xaudio2_api.h"
 #include "xenia/base/platform.h"
 #include "xenia/base/threading.h"
@@ -64,6 +66,11 @@ class XAudio2AudioDriver : public AudioDriver {
 
   void MTAThread();
 
+  // Releases the slot of a frame that has been played or can't be.
+  void OnFrameDone();
+  // Called from the XAudio2 thread when it has stopped processing for good.
+  void OnDeviceLost(HRESULT error);
+
   void* xaudio2_module_ = nullptr;
   // clang-format off
   HRESULT (__stdcall* xaudio2_create_)(
@@ -97,8 +104,19 @@ class XAudio2AudioDriver : public AudioDriver {
   } objects_ = {};
   xe::threading::Semaphore* semaphore_ = nullptr;
 
+  class EngineCallback;
+  EngineCallback* engine_callback_ = nullptr;
   class VoiceCallback;
   VoiceCallback* voice_callback_ = nullptr;
+
+  // Guards the fields below. XAudio2 methods must not be called while holding
+  // it, as the callbacks acquire it on the XAudio2 thread.
+  std::mutex frames_mutex_;
+  // Frames given to XAudio2 whose slots haven't been released yet.
+  uint32_t frames_pending_ = 0;
+  bool paused_ = false;
+  // Takes over releasing slots, without sound, once the device is lost.
+  std::unique_ptr<PacingAudioDriver> silent_driver_;
 
   uint32_t frame_frequency_;
   uint32_t frame_channels_;
