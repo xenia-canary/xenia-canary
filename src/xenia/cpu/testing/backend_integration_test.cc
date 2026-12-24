@@ -192,8 +192,7 @@ TEST_CASE("GUEST_TRAMPOLINE_CALL", "[backend]") {
   uint32_t stack_size = 64 * 1024;
   uint32_t stack_address = memory->SystemHeapAlloc(stack_size);
   uint32_t result_address = memory->SystemHeapAlloc(sizeof(uint64_t));
-  auto* result = memory->TranslateVirtual<uint64_t*>(result_address);
-  *result = 0;
+  *memory->TranslateVirtual<uint64_t*>(result_address) = 0;
   auto thread_state = std::make_unique<ThreadState>(processor.get(), 0x100,
                                                     stack_address + stack_size);
   auto ctx = thread_state->context();
@@ -211,7 +210,8 @@ TEST_CASE("GUEST_TRAMPOLINE_CALL", "[backend]") {
   REQUIRE(trampoline_received_arg2 == tag2);
   REQUIRE(ctx->r[3] == 0x123456789ABCDEF1);
   REQUIRE(ctx->r[5] == 0x123456789ABCDEF1);
-  REQUIRE(*result == 0x123456789ABCDEF1);
+  REQUIRE(*memory->TranslateVirtual<uint64_t*>(result_address) ==
+          0x123456789ABCDEF1);
 
   processor->backend()->FreeGuestTrampoline(trampoline_addr);
   memory->SystemHeapFree(result_address);
@@ -270,8 +270,7 @@ TEST_CASE("CALL_INDIRECT_WITHOUT_INDIRECTION_TABLE", "[backend]") {
   uint32_t stack_size = 64 * 1024;
   uint32_t stack_address = memory->SystemHeapAlloc(stack_size);
   uint32_t result_address = memory->SystemHeapAlloc(sizeof(uint64_t));
-  auto* result = memory->TranslateVirtual<uint64_t*>(result_address);
-  *result = 0;
+  *memory->TranslateVirtual<uint64_t*>(result_address) = 0;
   auto thread_state = std::make_unique<ThreadState>(processor.get(), 0x100,
                                                     stack_address + stack_size);
   auto ctx = thread_state->context();
@@ -286,7 +285,8 @@ TEST_CASE("CALL_INDIRECT_WITHOUT_INDIRECTION_TABLE", "[backend]") {
 
   REQUIRE(ctx->r[3] == 0x123456789ABCDEF1);
   REQUIRE(ctx->r[5] == 0x123456789ABCDEF1);
-  REQUIRE(*result == 0x123456789ABCDEF1);
+  REQUIRE(*memory->TranslateVirtual<uint64_t*>(result_address) ==
+          0x123456789ABCDEF1);
 
   memory->SystemHeapFree(result_address);
   memory->SystemHeapFree(stack_address);
