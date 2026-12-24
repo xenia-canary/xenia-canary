@@ -11,6 +11,7 @@
 
 #include <cctype>
 #include <cfloat>
+#include <mutex>
 
 #include "xenia/app/emulator_window.h"
 #include "xenia/base/hash.h"
@@ -46,17 +47,104 @@ constexpr std::chrono::milliseconds kUIDelayMillis(200);
 namespace xe {
 namespace kernel {
 namespace xam {
+
+struct TitleUICall {
+  std::function<void()> function;
+  xe::threading::Fence finished;
+  bool has_run = false;
+};
+
+static std::mutex title_ui_calls_mutex;
+static std::vector<std::shared_ptr<TitleUICall>> title_ui_calls;
+
+// Only used by the UI thread.
+static std::vector<xe::ui::ImGuiDialog*> title_dialogs;
+
+XamDialog::~XamDialog() { std::erase(title_dialogs, this); }
+
+bool CallInUIThreadForTitle(std::function<void()> function) {
+  xe::ui::WindowedAppContext& app_context =
+      kernel_state()->emulator()->display_window()->app_context();
+
+  if (app_context.IsInUIThread()) {
+    function();
+    return true;
+  }
+
+  const auto call = std::make_shared<TitleUICall>();
+  call->function = std::move(function);
+
+  {
+    std::lock_guard lock(title_ui_calls_mutex);
+    title_ui_calls.push_back(call);
+  }
+
+  const bool queued = app_context.CallInUIThreadDeferred([call]() {
+    {
+      std::lock_guard lock(title_ui_calls_mutex);
+
+      // Cancelled, so what the function refers to may be gone.
+      if (!std::erase(title_ui_calls, call)) {
+        return;
+      }
+    }
+
+    call->function();
+    call->has_run = true;
+    call->finished.Signal();
+  });
+
+  if (!queued) {
+    std::lock_guard lock(title_ui_calls_mutex);
+    std::erase(title_ui_calls, call);
+    return false;
+  }
+
+  call->finished.Wait();
+  return call->has_run;
+}
+
+void CancelTitleUI() {
+  std::vector<std::shared_ptr<TitleUICall>> cancelled_calls;
+
+  {
+    std::lock_guard lock(title_ui_calls_mutex);
+    cancelled_calls.swap(title_ui_calls);
+  }
+
+  for (const auto& call : cancelled_calls) {
+    call->finished.Signal();
+  }
+
+  xe::ui::Window* display_window = kernel_state()->emulator()->display_window();
+
+  if (!display_window) {
+    return;
+  }
+
+  // Their close callbacks aren't called, they write to guest memory.
+  display_window->app_context().CallInUIThread([]() {
+    if (title_dialogs.empty()) {
+      return;
+    }
+
+    while (!title_dialogs.empty()) {
+      delete title_dialogs.back();
+    }
+
+    kernel_state()->xam_state()->SetUIActive(false);
+  });
+}
+
 // Dialogs are drawn as soon as they're constructed, so they're created on the
 // UI thread together with their close callback.
 template <typename T>
 bool xeXamShowDialog(const std::function<T*()>& create_dialog,
                      std::function<void(T*)> close_callback,
                      xe::threading::Fence* closed_fence = nullptr) {
-  xe::ui::WindowedAppContext& app_context =
-      kernel_state()->emulator()->display_window()->app_context();
-
-  return app_context.CallInUIThreadSynchronous([&]() {
+  return CallInUIThreadForTitle([&]() {
     T* dialog = create_dialog();
+    title_dialogs.push_back(dialog);
     dialog->set_close_callback(
         [dialog, close_callback]() { close_callback(dialog); });
 
@@ -1243,14 +1331,17 @@ dword_result_t XamShowNuiTroubleshooterUI_entry(dword_t user_index,
   xe::ui::Window* display_window = emulator->display_window();
   xe::ui::ImGuiDrawer* imgui_drawer = emulator->imgui_drawer();
   if (display_window && imgui_drawer) {
+    std::string title = "NUI Troubleshooter";
+    std::string text =
+        "The game has indicated there is a problem with NUI (Kinect).";
     xe::threading::Fence fence;
-    if (display_window->app_context().CallInUIThreadSynchronous([&]() {
-          xe::ui::ImGuiDialog::ShowMessageBox(
-              imgui_drawer, "NUI Troubleshooter",
-              "The game has indicated there is a problem with NUI (Kinect).")
-              ->Then(&fence);
-        })) {
-      kernel_state()->xam_state()->SetUIActive(true);
+
+    if (xeXamShowDialog<ui::MessageBoxDialog>(
+            [&]() {
+              return new ui::MessageBoxDialog(
+                  imgui_drawer, title, text, std::vector<std::string>{"OK"}, 0);
+            },
+            [](ui::MessageBoxDialog*) {}, &fence)) {
       fence.Wait();
       kernel_state()->xam_state()->SetUIActive(false);
     }

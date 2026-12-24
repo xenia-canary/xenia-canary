@@ -18,6 +18,13 @@ namespace xe {
 namespace kernel {
 namespace xam {
 
+// Waits until the UI thread has run the function. Returns false if it won't,
+// also when the game is stopped first.
+bool CallInUIThreadForTitle(std::function<void()> function);
+
+// Lets the guest threads that wait for the UI go on, so they can be stopped.
+void CancelTitleUI();
+
 class XamDialog : public xe::ui::ImGuiDialog {
  public:
   void set_close_callback(std::function<void()> close_callback) {
@@ -28,7 +35,7 @@ class XamDialog : public xe::ui::ImGuiDialog {
   XamDialog(xe::ui::ImGuiDrawer* imgui_drawer)
       : xe::ui::ImGuiDialog(imgui_drawer) {}
 
-  virtual ~XamDialog() {};
+  virtual ~XamDialog();
 
   void OnClose() override {
     if (close_callback_) {

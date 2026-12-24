@@ -45,6 +45,7 @@
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/xam/achievement_manager.h"
 #include "xenia/kernel/xam/xam_module.h"
+#include "xenia/kernel/xam/xam_ui.h"
 #include "xenia/kernel/xam/xdbf/spa_info.h"
 #include "xenia/kernel/xbdm/xbdm_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_module.h"
@@ -1395,10 +1396,9 @@ const std::filesystem::path Emulator::GetNewDiscPath(
   ui::Window* window = display_window();
   if (window && !window->app_context().IsInUIThread()) {
     std::filesystem::path path;
-    if (!window->app_context().CallInUIThreadSynchronous(
-            [this, &window_message, &path]() {
-              path = ShowDiscPicker(window_message);
-            })) {
+    if (!kernel::xam::CallInUIThreadForTitle([this, &window_message, &path]() {
+          path = ShowDiscPicker(window_message);
+        })) {
       return std::filesystem::path();
     }
     return path;

@@ -22,6 +22,7 @@
 #include "xenia/hid/input_system.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/xam/xam_ui.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_ob.h"
@@ -1118,6 +1119,10 @@ global_unique_lock_type KernelState::SuspendGuestThreadsAndLock() {
   uint32_t contended_attempts = 0;
 
   for (uint32_t attempt = 0; attempt < kMaxAttempts; ++attempt) {
+    if (!paused) {
+      xam::CancelTitleUI();
+    }
+
     std::vector<object_ref<XThread>> guest_threads;
 
     {
