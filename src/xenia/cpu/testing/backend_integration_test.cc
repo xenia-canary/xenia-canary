@@ -16,6 +16,9 @@
 #include "xenia/base/platform.h"
 #if XE_ARCH_AMD64
 #include "xenia/cpu/backend/x64/x64_backend.h"
+#include "xenia/cpu/mmio_handler.h"
+// NOTE: must be included last as it expects windows.h to already be included.
+#include "third_party/xbyak/xbyak/xbyak.h"
 #elif XE_ARCH_ARM64
 #include "xenia/cpu/backend/a64/a64_backend.h"
 #endif
@@ -374,6 +377,97 @@ TEST_CASE("VEC_PRESERVATION_ACROSS_HOST_CALL", "[backend]") {
 
   memory->SystemHeapFree(stack_address);
 }
+
+#if XE_ARCH_AMD64
+// =============================================================================
+// Register preservation across a host call in the middle of a block
+// =============================================================================
+// CallExtern ends its block, but MMIO accesses, mftb, lwarx, fres and others
+// call the host in the middle of one, with values live in any of the allocated
+// registers. The host function here clobbers everything its ABI lets it.
+class VolatileClobberingMmioRead : public Xbyak::CodeGenerator {
+ public:
+  VolatileClobberingMmioRead() {
+    // The low bits of the stack pointer are the value read
+    mov(eax, esp);
+    and_(eax, 0xF);
+#if XE_PLATFORM_WIN32
+    constexpr int kVolatileXmmCount = 6;
+#else
+    constexpr int kVolatileXmmCount = 16;
+#endif
+    for (int i = 0; i < kVolatileXmmCount; ++i) {
+      vpcmpeqd(Xbyak::Xmm(i), Xbyak::Xmm(i), Xbyak::Xmm(i));
+    }
+    for (const auto& reg : {rcx, rdx, r8, r9, r10, r11}) {
+      mov(reg, -1);
+    }
+#if !XE_PLATFORM_WIN32
+    mov(rsi, -1);
+    mov(rdi, -1);
+#endif
+    ret();
+  }
+};
+
+TEST_CASE("REG_PRESERVATION_ACROSS_MID_BLOCK_HOST_CALL", "[backend]") {
+  // As many as X64Emitter allocates, so all of them are live over the call.
+  // One GPR is left for the result.
+  constexpr int kVecCount = 12;
+  constexpr int kGprCount = 6;
+
+  VolatileClobberingMmioRead read;
+  MMIORange range = {};
+  range.read = read.getCode<MMIOReadCallback>();
+
+  TestFunction test([&range](HIRBuilder& b) {
+    Value* vecs[kVecCount];
+    for (int i = 0; i < kVecCount; ++i) {
+      vecs[i] = LoadVR(b, 32 + i);
+    }
+    Value* gprs[kGprCount];
+    for (int i = 0; i < kGprCount; ++i) {
+      gprs[i] = LoadGPR(b, 10 + i);
+    }
+    auto value = b.LoadMmio(&range, 0x7FC80000, INT32_TYPE);
+    for (int i = 0; i < kVecCount; ++i) {
+      StoreVR(b, 64 + i, vecs[i]);
+    }
+    for (int i = 0; i < kGprCount; ++i) {
+      StoreGPR(b, 20 + i, gprs[i]);
+    }
+    StoreGPR(b, 3, b.ZeroExtend(b.ByteSwap(value), INT64_TYPE));
+    b.Return();
+  });
+
+  auto vec_value = [](uint32_t i) {
+    return vec128i(0x01000000 + i, 0x02000000 + i, 0x03000000 + i,
+                   0x04000000 + i);
+  };
+  auto gpr_value = [](uint64_t i) { return 0x1234567800000000ull + i; };
+  test.Run(
+      [&](PPCContext* ctx) {
+        for (int i = 0; i < kVecCount; ++i) {
+          ctx->v[32 + i] = vec_value(i);
+        }
+        for (int i = 0; i < kGprCount; ++i) {
+          ctx->r[10 + i] = gpr_value(i);
+        }
+      },
+      [&](PPCContext* ctx) {
+        for (int i = 0; i < kVecCount; ++i) {
+          CAPTURE(i);
+          REQUIRE(ctx->v[64 + i] == vec_value(i));
+        }
+        for (int i = 0; i < kGprCount; ++i) {
+          CAPTURE(i);
+          REQUIRE(ctx->r[20 + i] == gpr_value(i));
+        }
+        // 16-byte aligned before the call pushed the return address
+        REQUIRE(ctx->r[3] == 8);
+      });
+}
+#endif  // XE_ARCH_AMD64
 
 // =============================================================================
 // Basic guest code execution — context load/store round-trip
