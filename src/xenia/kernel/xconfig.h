@@ -721,6 +721,21 @@ struct XConfigData {
     uint8_t video_media_source_type;                          // 0x1FA
     uint8_t music_media_source_type;                          // 0x1FB
     uint8_t photo_media_source_type;                          // 0x1FC
+
+    TimeZone GetTimeZone() const {
+      return {time_zone_bias, tz_std_name, tz_dlt_name, tz_std_date,
+              tz_dlt_date,    tz_std_bias, tz_dlt_bias};
+    }
+
+    void SetTimeZone(const TimeZone& tz) {
+      time_zone_bias = tz.timezone_bias;
+      tz_std_name = tz.tz_std_name;
+      tz_dlt_name = tz.tz_dlt_name;
+      tz_std_date = tz.tz_std_date;
+      tz_dlt_date = tz.tz_dlt_date;
+      tz_std_bias = tz.tz_std_bias;
+      tz_dlt_bias = tz.tz_dlt_bias;
+    }
   } user;
 
   // -------------------------------------------------------------------------
