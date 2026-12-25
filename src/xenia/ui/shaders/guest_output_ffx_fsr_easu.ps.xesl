@@ -9,6 +9,8 @@
 
 #include "xesl.xesli"
 
+#include "color_correction.xesli"
+
 #include "amd_language.xesli"
 
 push_const_begin_xe(b0, space0)
@@ -17,6 +19,9 @@ push_const_begin_xe(b0, space0)
   block_offset_member_xe(16, c0.x, float2_xe,
                          xe_fsr_easu_input_output_size_ratio)
   block_offset_member_xe(24, c0.z, float2_xe, xe_fsr_easu_input_size_inv)
+#if SHADING_LANGUAGE_GLSL_XE
+  block_offset_member_xe(48, c3.x, float, xe_color_correction_strength)
+#endif  // SHADING_LANGUAGE_GLSL_XE
 push_const_end_xe
 
 // FIXME(Triang3l): This approach doesn't work for MSL - the texture must be
@@ -39,6 +44,11 @@ entry_stage_inputs_end_bindings_begin_pixel_xe
   entry_binding_next_xe
   sampler_state_xe(xe_fsr_easu_sampler, set=0, binding=1, s0, space0,
                    sampler(0))
+  #if SHADING_LANGUAGE_GLSL_XE
+    entry_binding_next_xe
+    sampler_xe(sampler_3d_xe, xe_color_correction_lut, set=1, binding=0, t0,
+               space0, s0, space0, texture(0), sampler(0))
+  #endif  // SHADING_LANGUAGE_GLSL_XE
 entry_bindings_end_inputs_begin_xe
   entry_in_pixel_coord_xe
 entry_inputs_end_code_begin_xe
@@ -63,6 +73,11 @@ entry_inputs_end_code_begin_xe
       0u, 0u);
   FsrEasuF(out_xe(xe_fsr_easu_color).rgb, uint2_xe(in_pixel_coord_xe.xy),
            easu_const_0, easu_const_1, easu_const_2, easu_const_3);
+  #if SHADING_LANGUAGE_GLSL_XE
+    out_xe(xe_fsr_easu_color).rgb = xe_color_correction(
+        out_xe(xe_fsr_easu_color).rgb, xe_color_correction_lut,
+        push_const_xe(xe_color_correction_strength));
+  #endif  // SHADING_LANGUAGE_GLSL_XE
   out_xe(xe_fsr_easu_color).a = 1.0f;
 }
 entry_code_end_xe

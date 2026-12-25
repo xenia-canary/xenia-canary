@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -469,6 +470,24 @@ class VulkanPresenter final : public Presenter {
   // completion).
   VkDescriptorSetLayout guest_output_paint_image_descriptor_set_layout_ =
       VK_NULL_HANDLE;
+
+  // Color correction LUT, bound as a combined image sampler at set 1.
+  VkDescriptorSetLayout color_correction_lut_descriptor_set_layout_ =
+      VK_NULL_HANDLE;
+  VkDescriptorPool color_correction_lut_descriptor_pool_ = VK_NULL_HANDLE;
+  VkDescriptorSet color_correction_lut_descriptor_set_ = VK_NULL_HANDLE;
+  VkImage color_correction_lut_image_ = VK_NULL_HANDLE;
+  VkDeviceMemory color_correction_lut_memory_ = VK_NULL_HANDLE;
+  VkImageView color_correction_lut_view_ = VK_NULL_HANDLE;
+  uint32_t color_correction_lut_size_ = 0;
+  bool color_correction_lut_valid_ = false;
+  std::string color_correction_lut_path_;
+
+  bool CreateColorCorrectionLutResources();
+  bool UploadColorCorrectionLut(uint32_t size, const uint8_t* rgba);
+  bool LoadColorCorrectionLut(const std::string& path);
+  void DestroyColorCorrectionLutImage();
+
   std::array<VkPipelineLayout, kGuestOutputPaintPipelineLayoutCount>
       guest_output_paint_pipeline_layouts_ = {};
   VkShaderModule guest_output_paint_vs_ = VK_NULL_HANDLE;
