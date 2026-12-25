@@ -149,6 +149,7 @@ class Processor {
 
   // Finds a breakpoint that may be registered at the given address.
   Breakpoint* FindBreakpoint(uint32_t address);
+  Breakpoint* FindBreakpointByHostAddress(uintptr_t host_address);
 
   // Returns all currently registered breakpoints.
   std::vector<Breakpoint*> breakpoints() const;
@@ -212,6 +213,7 @@ class Processor {
 
   bool OnUnhandledException(Exception* ex);
   bool OnThreadBreakpointHit(Exception* ex);
+  bool OnThreadSingleStep();
 
   uint8_t* AllocateFunctionTraceData(size_t size);
 

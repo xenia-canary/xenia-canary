@@ -107,6 +107,7 @@ class Exception {
     kInvalidException = 0,
     kAccessViolation,
     kIllegalInstruction,
+    kSingleStep,
   };
 
   enum class AccessViolationOperation {
@@ -125,6 +126,10 @@ class Exception {
   }
   void InitializeIllegalInstruction(HostThreadContext* thread_context) {
     code_ = Code::kIllegalInstruction;
+    thread_context_ = thread_context;
+  }
+  void InitializeSingleStep(HostThreadContext* thread_context) {
+    code_ = Code::kSingleStep;
     thread_context_ = thread_context;
   }
 

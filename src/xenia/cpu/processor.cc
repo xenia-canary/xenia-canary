@@ -9,6 +9,8 @@
 
 #include "xenia/cpu/processor.h"
 
+#include <ranges>
+
 #include "xenia/base/assert.h"
 #include "xenia/base/atomic.h"
 #include "xenia/base/byte_order.h"
@@ -603,6 +605,16 @@ Breakpoint* Processor::FindBreakpoint(uint32_t address) {
   return nullptr;
 }
 
+Breakpoint* Processor::FindBreakpointByHostAddress(uintptr_t host_address) {
+  auto global_lock = global_critical_region_.Acquire();
+  for (auto breakpoint : breakpoints_) {
+    if (breakpoint->ContainsHostAddress(host_address)) {
+      return breakpoint;
+    }
+  }
+  return nullptr;
+}
+
 void Processor::set_debug_listener(DebugListener* debug_listener) {
   if (debug_listener == debug_listener_) {
     return;
@@ -639,6 +651,11 @@ void Processor::DemandDebugListener() {
 bool Processor::OnThreadBreakpointHit(Exception* ex) {
   auto global_lock = global_critical_region_.Acquire();
 
+  if (execution_state_ == ExecutionState::kPaused) {
+    // Another thread stopped first and lifted all breakpoints, so just retry.
+    return true;
+  }
+
   // Suspend all threads (but ourselves).
   SuspendAllThreads();
 
@@ -663,11 +680,12 @@ bool Processor::OnThreadBreakpointHit(Exception* ex) {
   UpdateThreadExecutionStates(thread_info->thread_id, ex->thread_context());
 
   // Walk the captured thread stack and look for breakpoints at any address in
-  // the stack. We just look for the first one.
+  // the stack. We just look for the first one, newest first so that a step
+  // ending on another breakpoint completes.
   Breakpoint* breakpoint = nullptr;
   for (size_t i = 0; i < thread_info->frames.size(); ++i) {
     auto& frame = thread_info->frames[i];
-    for (auto scan_breakpoint : breakpoints_) {
+    for (auto scan_breakpoint : std::views::reverse(breakpoints_)) {
       if ((scan_breakpoint->address_type() == Breakpoint::AddressType::kGuest &&
            scan_breakpoint->guest_address() == frame.guest_pc) ||
           (scan_breakpoint->address_type() == Breakpoint::AddressType::kHost &&
@@ -702,7 +720,20 @@ bool Processor::OnThreadBreakpointHit(Exception* ex) {
   // Apply thread context changes.
   // TODO(benvanik): apply to all threads?
 #if XE_ARCH_AMD64
-  ex->set_resume_pc(thread_info->host_context.rip + 2);
+  global_lock.lock();
+  // The user may have edited rip. Ignore it if another thread stopped since, as
+  // that samples us again, inside this handler.
+  if (backend_->code_cache()->LookupFunction(thread_info->host_context.rip)) {
+    ex->set_resume_pc(thread_info->host_context.rip);
+  }
+  // If continuing re-armed a breakpoint where we resume, lift it for a single
+  // step of the instruction it replaced. OnThreadSingleStep puts it back.
+  breakpoint = FindBreakpointByHostAddress(ex->pc());
+  if (breakpoint && breakpoint->is_installed()) {
+    breakpoint->Suspend();
+    thread_info->restore_original_breakpoint = breakpoint;
+    ex->thread_context()->eflags |= 1 << 8;  // Trap flag.
+  }
 #elif XE_ARCH_ARM64
   ex->set_resume_pc(thread_info->host_context.pc + 2);
 #else
@@ -710,6 +741,23 @@ bool Processor::OnThreadBreakpointHit(Exception* ex) {
 #endif  // XE_ARCH
 
   // Resume execution.
+  return true;
+}
+
+bool Processor::OnThreadSingleStep() {
+  auto global_lock = global_critical_region_.Acquire();
+  auto thread_info = QueryThreadDebugInfo(ThreadState::GetThreadID());
+  if (!thread_info || !thread_info->restore_original_breakpoint) {
+    // Not our step.
+    return false;
+  }
+  // The debugger may have removed the breakpoint in the meantime.
+  auto it =
+      std::ranges::find(breakpoints_, thread_info->restore_original_breakpoint);
+  if (it != breakpoints_.end()) {
+    (*it)->Resume();
+  }
+  thread_info->restore_original_breakpoint = nullptr;
   return true;
 }
 
@@ -737,8 +785,14 @@ bool Processor::OnUnhandledException(Exception* ex) {
 
   auto global_lock = global_critical_region_.Acquire();
 
+  auto thread_info = QueryThreadDebugInfo(Thread::GetCurrentThreadId());
+  if (!thread_info) {
+    return false;
+  }
+
   // Suspend all guest threads (but this one).
   SuspendAllThreads();
+  SuspendAllBreakpoints();
 
   UpdateThreadExecutionStates(Thread::GetCurrentThreadId(),
                               ex->thread_context());
@@ -747,6 +801,10 @@ bool Processor::OnUnhandledException(Exception* ex) {
   // This will take control.
   assert_true(execution_state_ == ExecutionState::kRunning);
   execution_state_ = ExecutionState::kPaused;
+  thread_info->suspended = true;
+
+  // Must unlock, or we will deadlock.
+  global_lock.unlock();
 
   // Notify debugger that exceution stopped.
   // debug_listener_->OnException(info);
@@ -960,8 +1018,9 @@ void Processor::StepHostInstruction(uint32_t thread_id) {
                        // and fire event.
                        breakpoint->Suspend();
                        RemoveBreakpoint(breakpoint);
-                       thread_info->step_breakpoint.reset();
                        OnStepCompleted(thread_info);
+                       // Frees this callback, so it has to be last.
+                       thread_info->step_breakpoint.reset();
                      }));
   AddBreakpoint(thread_info->step_breakpoint.get());
   thread_info->step_breakpoint->Resume();
@@ -993,8 +1052,9 @@ void Processor::StepGuestInstruction(uint32_t thread_id) {
                        // and fire event.
                        breakpoint->Suspend();
                        RemoveBreakpoint(breakpoint);
-                       thread_info->step_breakpoint.reset();
                        OnStepCompleted(thread_info);
+                       // Frees this callback, so it has to be last.
+                       thread_info->step_breakpoint.reset();
                      }));
   AddBreakpoint(thread_info->step_breakpoint.get());
   thread_info->step_breakpoint->Resume();
