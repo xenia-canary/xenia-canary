@@ -388,7 +388,12 @@ void CommandProcessor::WorkerThreadMain() {
       // We've run out of commands to execute.
       // We spin here waiting for new ones, as the overhead of waiting on our
       // event is too high.
-      PrepareForWait();
+      // The ring may be empty just because the guest hasn't written the next
+      // commands yet, not because it's waiting for a strict occlusion query
+      // result. Only submit the GPU work for the result without blocking, and
+      // poll it while spinning, so commands written meanwhile are processed
+      // while the host GPU executes it.
+      PrepareForWait(false);
       uint32_t loop_count = 0;
       do {
         // If we spin around too much, revert to a "low-power" state.
@@ -402,6 +407,9 @@ void CommandProcessor::WorkerThreadMain() {
             PrepareForWait();
           }
         } else {
+          if (zpd_mode_ == ZPDMode::kStrict && zpd_awaited_report_count_) {
+            PrepareZPDForWait(false);
+          }
           xe::threading::MaybeYield();
         }
         loop_count++;
@@ -837,6 +845,9 @@ uint32_t CommandProcessor::AddMemexportReadbackRange(uint32_t address,
 void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
                                                   uint32_t value) {
   RegisterFile& regs = *register_file_;
+  // Scratch register writebacks and coherency requests may be used for
+  // synchronization.
+  ++guest_sync_point_count_;
   // Scratch register writeback.
   if (index >= XE_GPU_REG_SCRATCH_REG0 && index <= XE_GPU_REG_SCRATCH_REG7) {
     uint32_t scratch_reg = index - XE_GPU_REG_SCRATCH_REG0;
@@ -1134,10 +1145,10 @@ void CommandProcessor::MakeCoherent() {
   regs_volatile[XE_GPU_REG_COHER_STATUS_HOST] = 0;
 }
 
-void CommandProcessor::PrepareForWait() {
+void CommandProcessor::PrepareForWait(bool block_on_zpd) {
   trace_writer_.Flush();
   if (zpd_mode_ == ZPDMode::kStrict && zpd_awaited_report_count_) {
-    PrepareZPDForWait();
+    PrepareZPDForWait(block_on_zpd);
   }
   if (viz_pending_resolves_) {
     PollCompletedSubmission();
@@ -1513,7 +1524,18 @@ CommandProcessor::ZPDReport* CommandProcessor::FindZPDReport(
   return nullptr;
 }
 
-void CommandProcessor::PrepareZPDForWait() {
+void CommandProcessor::UpdateZPDModeIfChanged() {
+  ZPDMode mode = GetZPDMode();
+  if (mode == zpd_mode_ || !zpd_reports_.empty() ||
+      zpd_current_report_.pending_segments || active_segment_.segment_active) {
+    return;
+  }
+  XELOGI("Occlusion query mode changed to \"{}\"", cvars::occlusion_query);
+  zpd_mode_ = mode;
+  fast_zpd_report_cached_deltas_.clear();
+}
+
+void CommandProcessor::PrepareZPDForWait(bool blocking) {
   ReportHandle awaited_handle = kInvalidReportHandle;
   for (const ZPDReport& report : zpd_reports_) {
     if (report.awaited) {
@@ -1535,6 +1557,10 @@ void CommandProcessor::PrepareZPDForWait() {
     wait_report = &zpd_reports_.front();
   }
   if (!wait_report || !wait_report->pending_segments) {
+    return;
+  }
+  if (!blocking) {
+    SubmitForQueryResolve(wait_report->last_segment_end_submission);
     return;
   }
   if (AwaitQueryResolve(wait_report->handle,

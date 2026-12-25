@@ -418,6 +418,13 @@ bool COMMAND_PROCESSOR::ExecutePacketType3(uint32_t packet) XE_RESTRICT {
     }
 
     bool result = false;
+    if (opcode != PM4_SET_CONSTANT && opcode != PM4_SET_CONSTANT2 &&
+        opcode != PM4_LOAD_ALU_CONSTANT && opcode != PM4_SET_SHADER_CONSTANTS &&
+        opcode != PM4_DRAW_INDX && opcode != PM4_DRAW_INDX_2 &&
+        opcode != PM4_NOP && opcode != PM4_INDIRECT_BUFFER &&
+        opcode != PM4_INDIRECT_BUFFER_PFD) {
+      ++guest_sync_point_count_;
+    }
     switch (opcode) {
       case PM4_ME_INIT:
         result = COMMAND_PROCESSOR::ExecutePacketType3_ME_INIT(packet, count);
@@ -672,6 +679,8 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_XE_SWAP(uint32_t packet,
   SCOPE_profile_cpu_f("gpu");
 
   Profiler::Flip();
+
+  COMMAND_PROCESSOR::UpdateZPDModeIfChanged();
 
   // Xenia-specific VdSwap hook.
   // VdSwap will post this to tell us we need to swap the screen/fire an

@@ -181,6 +181,7 @@ bool VulkanSharedMemory::Initialize() {
   // The first usage will likely be uploading.
   last_usage_ = Usage::kTransferDestination;
   last_written_range_ = std::make_pair<uint32_t, uint32_t>(0, 0);
+  pending_written_ranges_.clear();
 
   upload_buffer_pool_ = std::make_unique<ui::vulkan::VulkanUploadBufferPool>(
       vulkan_device, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -256,6 +257,43 @@ void VulkanSharedMemory::Use(Usage usage,
         false);
   }
   last_written_range_ = written_range;
+  pending_written_ranges_.clear();
+  if (written_range.second) {
+    pending_written_ranges_.push_back(written_range);
+  }
+}
+
+bool VulkanSharedMemory::AreGuestDrawWritesPending(uint32_t start,
+                                                   uint32_t length) const {
+  if (last_usage_ != Usage::kGuestDrawReadWrite || !length) {
+    return false;
+  }
+  for (const std::pair<uint32_t, uint32_t>& range : pending_written_ranges_) {
+    if (start < range.first + range.second && range.first < start + length) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void VulkanSharedMemory::UseGuestDrawReadWriteUnordered(
+    std::pair<uint32_t, uint32_t> written_range) {
+  written_range.first = std::min(written_range.first, kBufferSize);
+  written_range.second =
+      std::min(written_range.second, kBufferSize - written_range.first);
+  if (last_usage_ != Usage::kGuestDrawReadWrite ||
+      !last_written_range_.second || !written_range.second ||
+      pending_written_ranges_.size() >= kMaxPendingWrittenRanges) {
+    Use(Usage::kGuestDrawReadWrite, written_range);
+    return;
+  }
+  uint32_t extent_start =
+      std::min(last_written_range_.first, written_range.first);
+  uint32_t extent_end =
+      std::max(last_written_range_.first + last_written_range_.second,
+               written_range.first + written_range.second);
+  last_written_range_ = std::make_pair(extent_start, extent_end - extent_start);
+  pending_written_ranges_.push_back(written_range);
 }
 
 bool VulkanSharedMemory::InitializeTraceSubmitDownloads() {
