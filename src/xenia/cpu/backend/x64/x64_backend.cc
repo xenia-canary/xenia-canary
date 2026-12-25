@@ -696,6 +696,9 @@ void X64Backend::RecordMMIOExceptionForGuestInstruction(void* host_address) {
   }
 }
 bool X64Backend::ExceptionCallback(Exception* ex) {
+  if (ex->code() == Exception::Code::kSingleStep) {
+    return processor()->OnThreadSingleStep();
+  }
   if (ex->code() != Exception::Code::kIllegalInstruction) {
     // We only care about illegal instructions. Other things will be handled by
     // other handlers (probably). If nothing else picks it up we'll be called
@@ -708,8 +711,9 @@ bool X64Backend::ExceptionCallback(Exception* ex) {
   // Verify an expected illegal instruction.
   auto instruction_bytes =
       xe::load_and_swap<uint16_t>(reinterpret_cast<void*>(ex->pc()));
-  if (instruction_bytes != 0x0F0B) {
-    // Not our ud2 - not us.
+  if (instruction_bytes != 0x0F0B &&
+      !processor()->FindBreakpointByHostAddress(ex->pc())) {
+    // Not our ud2, nor one another thread has just lifted - not us.
     return false;
   }
 
