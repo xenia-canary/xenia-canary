@@ -55,6 +55,28 @@ static X_RESULT ReadContentData(lpvoid_t content_data_ptr,
   return X_ERROR_SUCCESS;
 }
 
+// Saves created without a user (XUSER_INDEX_NONE) are common content, stored
+// under a XUID of 0. They are enumerated alongside a user's own saves, so a
+// user must also be able to open, query and delete them. Returns the XUID the
+// save is stored under: 0 if only a common save of that name exists,
+// otherwise the user's.
+// 58410A23 - Keeps its high scores in a common save, and opens it with a user
+// index. While that save wasn't found for the user, the title re-enumerated
+// its saves forever after a table, or loaded its default high scores.
+static uint64_t ResolveSaveXuid(uint64_t xuid,
+                                const XCONTENT_DATA_INTERNAL& content_data) {
+  if (!xuid || content_data.content_type != XContentType::kSavedGame) {
+    return xuid;
+  }
+
+  auto content_manager = kernel_state()->content_manager();
+  if (!content_manager->ContentExists(xuid, content_data) &&
+      content_manager->ContentExists(0, content_data)) {
+    return 0;
+  }
+  return xuid;
+}
+
 dword_result_t XamContentGetLicenseMask_entry(lpdword_t mask_ptr,
                                               lpvoid_t overlapped_ptr) {
   if (!mask_ptr) {
@@ -362,6 +384,7 @@ dword_result_t xeXamContentCreate(dword_t user_index, lpstring_t root_name,
   if (content_data.content_type == XContentType::kMarketplaceContent) {
     xuid = 0;
   }
+  xuid = ResolveSaveXuid(xuid, content_data);
 
   auto content_manager = kernel_state()->content_manager();
 
@@ -581,14 +604,20 @@ dword_result_t XamContentGetCreator_entry(
                                                 uint32_t& length) -> X_RESULT {
     X_RESULT result = X_ERROR_SUCCESS;
 
-    bool content_exists =
-        kernel_state()->content_manager()->ContentExists(xuid, content_data);
+    const uint64_t content_xuid = ResolveSaveXuid(xuid, content_data);
+    bool content_exists = kernel_state()->content_manager()->ContentExists(
+        content_xuid, content_data);
 
     if (content_exists) {
       if (content_data.content_type == XContentType::kSavedGame) {
-        // User always creates saves.
+        // User always creates saves. A common save has no creator, but any
+        // user may write it.
+        // 58410A23 - With is_creator 0 for its common save it refuses to
+        // write it ("Access denied").
         *is_creator_ptr = 1;
-        if (creator_xuid_ptr) {
+        if (creator_xuid_ptr && content_xuid == 0) {
+          *creator_xuid_ptr = 0;
+        } else if (creator_xuid_ptr) {
           if (kernel_state()->xam_state()->IsUserSignedIn(user_index)) {
             const auto& user_profile =
                 kernel_state()->xam_state()->GetUserProfile(user_index);
@@ -745,7 +774,7 @@ dword_result_t xeXamContentDelete(dword_t user_index, lpvoid_t content_data_ptr,
       return X_ERROR_NO_SUCH_USER;
     }
 
-    xuid = user->xuid();
+    xuid = ResolveSaveXuid(user->xuid(), content_data);
   }
 
   result = kernel_state()->content_manager()->DeleteContent(xuid, content_data);
