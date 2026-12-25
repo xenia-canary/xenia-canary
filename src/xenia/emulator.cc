@@ -1793,6 +1793,7 @@ X_STATUS Emulator::CompleteLaunch(const std::filesystem::path& path,
   title_name_ = "";
   title_version_ = "";
   display_window_->SetIcon(nullptr, 0);
+  config::ResetGameConfig();
 
   // Allow xam to request module loads.
   auto xam = kernel_state()->GetKernelModule<kernel::xam::XamModule>("xam.xex");

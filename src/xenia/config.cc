@@ -314,4 +314,14 @@ void LoadGameConfig(const std::string_view title_id) {
   }
 }
 
+void ResetGameConfig() {
+  if (!cvar::ConfigVars) {
+    return;
+  }
+
+  for (const auto& it : *cvar::ConfigVars) {
+    it.second->ResetGameConfigValue();
+  }
+}
+
 }  // namespace config
