@@ -72,6 +72,21 @@ DEFINE_bool(fullscreen, false, "Whether to launch the emulator in fullscreen.",
 DEFINE_bool(controller_hotkeys, false, "Hotkeys for Xbox and PS controllers.",
             "General");
 
+DEFINE_bool(controller_quit_hotkey, false,
+            "Guide + Back + Start on any controller closes the emulator, even "
+            "while a title is running (for controller-only setups such as a "
+            "frontend launched at boot). Works without controller_hotkeys.",
+            "General");
+
+DEFINE_bool(controller_signin_hotkey, false,
+            "Holding Guide alone for 2 seconds on a controller signs the "
+            "profile of that controller's slot in or out, so split-screen "
+            "players can join or leave without a mouse. Signing in uses the "
+            "profile last signed out from that slot, otherwise the first "
+            "profile not signed in. Requires guide_button. Works without "
+            "controller_hotkeys.",
+            "General");
+
 DEFINE_string(
     postprocess_antialiasing, "",
     "Post-processing anti-aliasing effect to apply to the image output of the "
@@ -303,7 +318,8 @@ void EmulatorWindow::OnEmulatorInitialized() {
   }
 
   // Create a thread to listen for controller hotkeys.
-  if (cvars::controller_hotkeys) {
+  if (cvars::controller_hotkeys || cvars::controller_quit_hotkey ||
+      cvars::controller_signin_hotkey) {
     Gamepad_HotKeys_Listener =
         threading::Thread::Create({}, [&] { GamepadHotKeys(); });
     Gamepad_HotKeys_Listener->set_name("Gamepad HotKeys Listener");
@@ -1805,6 +1821,55 @@ void EmulatorWindow::ToggleControllerVibration() {
   }
 }
 
+void EmulatorWindow::ToggleControllerSignIn(uint8_t user_index) {
+  if (user_index >= XUserMaxUserCount || !emulator_->kernel_state() ||
+      !emulator_->kernel_state()->xam_state()) {
+    return;
+  }
+  auto profile_manager =
+      emulator_->kernel_state()->xam_state()->profile_manager();
+  if (!profile_manager) {
+    return;
+  }
+
+  const std::string title = fmt::format("Player {}", user_index + 1);
+  std::string description;
+
+  if (const auto profile = profile_manager->GetProfile(user_index)) {
+    signin_hotkey_xuids_[user_index] = profile->xuid();
+    description = fmt::format("{} signed out", profile->name());
+    profile_manager->Logout(user_index);
+  } else {
+    auto is_free = [&](uint64_t xuid) {
+      return xuid && profile_manager->GetAccount(xuid) &&
+             profile_manager->GetUserIndexAssignedToProfile(xuid) ==
+                 XUserIndexAny;
+    };
+    uint64_t xuid = signin_hotkey_xuids_[user_index];
+    if (!is_free(xuid)) {
+      xuid = 0;
+      for (const auto& [account_xuid, account] :
+           *profile_manager->GetAccounts()) {
+        if (is_free(account_xuid)) {
+          xuid = account_xuid;
+          break;
+        }
+      }
+    }
+    if (xuid) {
+      profile_manager->Login(xuid, user_index);
+    }
+    if (const auto profile = profile_manager->GetProfile(user_index)) {
+      description = fmt::format("{} signed in", profile->name());
+    } else {
+      description = "No free profile to sign in";
+    }
+  }
+
+  XELOGI("Controller sign-in hotkey: {}: {}", title, description);
+  new xe::ui::HostNotificationWindow(imgui_drawer(), title, description, 0);
+}
+
 void EmulatorWindow::ShowCompatibility() {
   const std::string_view base_url =
       "https://github.com/xenia-canary/game-compatibility/issues";
@@ -2003,6 +2068,19 @@ EmulatorWindow::ControllerHotKey EmulatorWindow::ProcessControllerHotkey(
     return Unknown_hotkey;
   }
 
+  constexpr int kQuitCombination =
+      X_INPUT_GAMEPAD_GUIDE | X_INPUT_GAMEPAD_BACK | X_INPUT_GAMEPAD_START;
+  if (cvars::controller_quit_hotkey &&
+      (buttons & kQuitCombination) == kQuitCombination) {
+    if (!quit_hotkey_triggered_.exchange(true)) {
+      XELOGI("Controller quit hotkey (Guide + Back + Start): closing");
+      app_context().CallInUIThread([this]() { window_->RequestClose(); });
+    }
+    return Unknown_hotkey;
+  }
+  if (!cvars::controller_hotkeys) {
+    return Unknown_hotkey;
+  }
   if (disable_hotkeys_.load()) {
     return Unknown_hotkey;
   }
@@ -2216,8 +2294,15 @@ void EmulatorWindow::GamepadHotKeys() {
   X_INPUT_STATE state;
 
   constexpr std::chrono::milliseconds thread_delay(75);
+  constexpr std::chrono::milliseconds signin_hold_duration(2000);
 
   auto input_sys = emulator_->input_system();
+
+  // Start of the current Guide-only hold per slot, and whether it has already
+  // toggled the sign-in (one toggle per hold).
+  std::array<std::chrono::steady_clock::time_point, XUserMaxUserCount>
+      guide_hold_start = {};
+  std::array<bool, XUserMaxUserCount> guide_hold_handled = {};
 
   if (input_sys) {
     while (true) {
@@ -2237,6 +2322,30 @@ void EmulatorWindow::GamepadHotKeys() {
       // Process hotkeys without holding the lock
       for (uint32_t user_index = 0; user_index < XUserMaxUserCount;
            ++user_index) {
+        if (cvars::controller_signin_hotkey) {
+          const bool guide_only =
+              controller_states[user_index].first &&
+              controller_states[user_index].second.gamepad.buttons ==
+                  X_INPUT_GAMEPAD_GUIDE;
+          const auto now = std::chrono::steady_clock::now();
+          if (!guide_only) {
+            guide_hold_start[user_index] = {};
+            guide_hold_handled[user_index] = false;
+          } else if (guide_hold_start[user_index] ==
+                     std::chrono::steady_clock::time_point()) {
+            guide_hold_start[user_index] = now;
+          } else if (!guide_hold_handled[user_index] &&
+                     now - guide_hold_start[user_index] >=
+                         signin_hold_duration) {
+            guide_hold_handled[user_index] = true;
+            const auto slot = static_cast<uint8_t>(user_index);
+            app_context().CallInUIThread(
+                [this, slot]() { ToggleControllerSignIn(slot); });
+            VibrateController(input_sys, user_index, true);
+            VibrateController(input_sys, user_index, false);
+          }
+        }
+
         if (controller_states[user_index].first) {
           if (ProcessControllerHotkey(
                   controller_states[user_index].second.gamepad.buttons)
