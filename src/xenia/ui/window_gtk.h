@@ -16,6 +16,7 @@
 #include <utility>
 
 #include <gdk/gdk.h>
+#include <glib.h>
 #include <gtk/gtk.h>
 #include <xcb/xcb.h>
 
@@ -44,9 +45,13 @@ class GTKWindow : public Window {
 
   void ApplyNewFullscreen() override;
   void ApplyNewTitle() override;
+  void LoadAndApplyIcon(const void* buffer, size_t size,
+                        bool can_apply_state_in_current_phase) override;
   void ApplyNewDesiredLogicalSize() override;
   void ApplyNewMainMenu(MenuItem* old_main_menu) override;
   // Mouse capture seems to happen implicitly compared to Windows.
+  void ApplyNewCursorVisibility(
+      CursorVisibility old_cursor_visibility) override;
   void FocusImpl() override;
 
   std::unique_ptr<Surface> CreateSurfaceImpl(
@@ -55,6 +60,7 @@ class GTKWindow : public Window {
 
  private:
   void HandleSizeUpdate(WindowDestructionReceiver& destruction_receiver);
+  void ReportDesiredLogicalSize(const GtkAllocation& drawing_area_allocation);
   // For updating multiple factors that may influence the window size at once,
   // without handling the configure event multiple times (that may not only
   // result in wasted handling, but also in the state potentially changed to an
@@ -73,6 +79,12 @@ class GTKWindow : public Window {
   gboolean WindowEventHandler(GdkEvent* event);
   static gboolean WindowEventHandlerThunk(GtkWidget* widget, GdkEvent* event,
                                           gpointer user_data);
+  void CursorAutoHideTimeoutHandler();
+  static gboolean CursorAutoHideTimeoutHandlerThunk(gpointer data);
+  void CursorAutoHideTimeoutDequeueRequeue();
+  void CursorAutoHideTimeoutDequeue();
+  void CursorIconSetBlank();
+  void CursorIconSetDefault();
 
   // Handling events related specifically to the drawing (client) area.
   gboolean DrawingAreaEventHandler(GdkEvent* event);
@@ -80,12 +92,19 @@ class GTKWindow : public Window {
                                                GdkEvent* event,
                                                gpointer user_data);
   static gboolean DrawHandler(GtkWidget* widget, cairo_t* cr, gpointer data);
+  static void DragDataReceivedHandler(GtkWidget* widget,
+                                      GdkDragContext* context, gint x, gint y,
+                                      GtkSelectionData* data, guint info,
+                                      guint time, gpointer user_data);
   static gboolean PaintIdleHandler(gpointer data);
 
   // Non-owning (initially floating) references to the widgets.
   GtkWidget* window_ = nullptr;
   GtkWidget* box_ = nullptr;
   GtkWidget* drawing_area_ = nullptr;
+
+  // Owning reference to the icon set with SetIcon, or null for the default.
+  GdkPixbuf* icon_ = nullptr;
 
   const std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 
@@ -95,6 +114,9 @@ class GTKWindow : public Window {
   uint32_t batched_size_update_depth_ = 0;
   bool batched_size_update_contained_configure_ = false;
   bool batched_size_update_contained_draw_ = false;
+
+  guint cursor_hide_source_id_ = 0;
+  bool cursor_currently_auto_hidden_ = false;
 };
 
 class GTKMenuItem : public MenuItem {

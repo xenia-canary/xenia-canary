@@ -27,7 +27,7 @@ using xe::cpu::hir::HIRBuilder;
 
 ControlFlowAnalysisPass::ControlFlowAnalysisPass() : CompilerPass() {}
 
-ControlFlowAnalysisPass::~ControlFlowAnalysisPass() {}
+ControlFlowAnalysisPass::~ControlFlowAnalysisPass() = default;
 
 bool ControlFlowAnalysisPass::Run(HIRBuilder* builder) {
   // Reset edges for all blocks. Needed to be re-runnable.

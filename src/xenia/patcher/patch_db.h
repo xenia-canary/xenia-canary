@@ -10,19 +10,16 @@
 #ifndef XENIA_PATCH_DB_H_
 #define XENIA_PATCH_DB_H_
 
+#include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <optional>
-#include <regex>
+#include <string>
+#include <utility>
+#include <vector>
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wabsolute-value"
-#endif
-#include "third_party/tomlplusplus/toml.hpp"
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
+#include "xenia/base/toml_fwd.h"
 
 namespace xe {
 namespace patcher {
@@ -117,9 +114,6 @@ class PatchDB {
   bool ReadPatchData(std::vector<PatchDataEntry>& patch_data,
                      const std::pair<std::string, PatchData> data_type,
                      const toml::table* patch_fields) const;
-
-  inline static const std::regex patch_filename_regex_ =
-      std::regex("^[A-Fa-f0-9]{8}.*\\.patch\\.toml$");
 
   const std::map<std::string, PatchData> patch_data_types_size_ = {
       {"string", PatchData(0, PatchDataType::kString)},

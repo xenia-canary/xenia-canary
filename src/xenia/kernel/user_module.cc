@@ -238,7 +238,7 @@ X_STATUS UserModule::LoadContinue() {
   this->xex_module()->GetOptHeader(XEX_HEADER_ENTRY_POINT, &entry_point_);
   this->xex_module()->GetOptHeader(XEX_HEADER_DEFAULT_STACK_SIZE, &stack_size_);
 
-  xe::be<uint32_t>* ws_size = 0;
+  xe::be<uint32_t>* ws_size = nullptr;
   this->xex_module()->GetOptHeader(XEX_HEADER_TITLE_WORKSPACE_SIZE, &ws_size);
   // ToDo: Find better way to handle default and mimimal values!
   if (ws_size && *ws_size) {
@@ -892,7 +892,7 @@ void UserModule::Dump() {
         sb.AppendFormat("       Title ID: {:08X}\n",
                         static_cast<uint32_t>(opt_exec_info->title_id));
         sb.AppendFormat("    Savegame ID: {:08X}\n",
-                        static_cast<uint32_t>(opt_exec_info->title_id));
+                        static_cast<uint32_t>(opt_exec_info->savegame_id));
         sb.AppendFormat("    Disc Number / Total: {} / {}\n",
                         opt_exec_info->disc_number, opt_exec_info->disc_count);
       } break;

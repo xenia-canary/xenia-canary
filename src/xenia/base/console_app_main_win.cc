@@ -28,6 +28,8 @@ int wmain(int argc_ignored, wchar_t** argv_ignored) {
     return result;
   }
 
+  xe::RequestWin32HighPerformance();
+
   result = entry_info.entry_point(args);
 
   xe::ShutdownWin32App();

@@ -9,10 +9,12 @@
 
 #include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
 #include "xenia/base/logging.h"
+#include "xenia/base/memory.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_private.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"
+#include "xenia/kernel/xthread.h"
 #include "xenia/xbox.h"
 
 DEFINE_bool(
@@ -62,6 +64,12 @@ uint32_t FromXdkProtectFlags(uint32_t protect) {
   return result;
 }
 
+static bool IsTitleVirtualRange(uint32_t address, uint32_t size) {
+  const uint64_t end = uint64_t(address) + size;
+  return (address >= kTitle4KBLow && end <= kTitle4KBEnd) ||
+         (address >= kTitle64KBLow && end <= kTitle64KBEnd);
+}
+
 dword_result_t NtAllocateVirtualMemory_entry(lpdword_t base_addr_ptr,
                                              lpdword_t region_size_ptr,
                                              dword_t alloc_type,
@@ -92,10 +100,16 @@ dword_result_t NtAllocateVirtualMemory_entry(lpdword_t base_addr_ptr,
   // The xe_memory_ref object is used to actually get the memory, and although
   // it's simple today we could extend it to do better things in the future.
 
-  // Must request a size.
-  if (!base_addr_ptr || !region_size_ptr || !*region_size_ptr) {
+  // Must request a positive size.
+  if (!base_addr_ptr || !region_size_ptr || !*region_size_ptr ||
+      int32_t(*region_size_ptr) < 0) {
     return X_STATUS_INVALID_PARAMETER;
   }
+
+  if (*base_addr_ptr && !IsTitleVirtualRange(*base_addr_ptr, 1)) {
+    return X_STATUS_INVALID_PARAMETER;
+  }
+
   // Check allocation type.
   if (!(alloc_type & (X_MEM_COMMIT | X_MEM_RESET | X_MEM_RESERVE))) {
     return X_STATUS_INVALID_PARAMETER;
@@ -135,10 +149,7 @@ dword_result_t NtAllocateVirtualMemory_entry(lpdword_t base_addr_ptr,
 
   // Round the base address down to the nearest page boundary.
   uint32_t adjusted_base = *base_addr_ptr - (*base_addr_ptr % page_size);
-  // For some reason, some games pass in negative sizes.
-  uint32_t adjusted_size = int32_t(*region_size_ptr) < 0
-                               ? -int32_t(region_size_ptr.value())
-                               : region_size_ptr.value();
+  uint32_t adjusted_size = region_size_ptr.value();
 
   // The size is in pages, while an allocation without a base starts on a
   // 64 KB boundary whatever its page size.
@@ -152,34 +163,41 @@ dword_result_t NtAllocateVirtualMemory_entry(lpdword_t base_addr_ptr,
   if (alloc_type & X_MEM_COMMIT) {
     allocation_type |= kMemoryAllocationCommit;
   }
-  if (alloc_type & X_MEM_RESET) {
-    XELOGE("X_MEM_RESET not implemented");
-    assert_always();
-  }
   uint32_t protect = FromXdkProtectFlags(protect_bits);
   uint32_t address = 0;
   BaseHeap* heap;
-  HeapAllocationInfo prev_alloc_info = {};
-  bool was_commited = false;
 
   if (adjusted_base != 0) {
-    heap = kernel_memory()->LookupHeap(adjusted_base);
-    if (heap->page_size() != page_size) {
-      // Specified the wrong page size for the wrong heap.
-      return X_STATUS_ACCESS_DENIED;
+    if (!IsTitleVirtualRange(*base_addr_ptr, *region_size_ptr)) {
+      return X_STATUS_INVALID_PARAMETER;
     }
-    was_commited = heap->QueryRegionInfo(adjusted_base, &prev_alloc_info) &&
-                   (prev_alloc_info.state & kMemoryAllocationCommit) != 0;
 
-    if (heap->AllocFixed(adjusted_base, adjusted_size, page_size,
-                         allocation_type, protect)) {
-      address = adjusted_base;
+    uint32_t base = *base_addr_ptr;
+    uint32_t size = *region_size_ptr;
+    heap = kernel_memory()->LookupHeap(base);
+
+    const PageAllocResult result = heap->AllocPagesAt(
+        &base, &size, allocation_type, protect, !!(alloc_type & X_MEM_RESET),
+        !(alloc_type & X_MEM_NOZERO));
+
+    if (result == PageAllocResult::kConflictingAddresses) {
+      return X_STATUS_CONFLICTING_ADDRESSES;
     }
+
+    if (result == PageAllocResult::kNoMemory) {
+      return X_STATUS_NO_MEMORY;
+    }
+
+    *base_addr_ptr = base;
+    *region_size_ptr = size;
+    return X_STATUS_SUCCESS;
   } else {
     bool top_down = !!(alloc_type & X_MEM_TOP_DOWN);
     heap = kernel_memory()->LookupHeapByType(false, page_size);
-    heap->Alloc(adjusted_size, 64 * 1024, allocation_type, protect, top_down,
-                &address);
+    const bool large = page_size == 64 * 1024;
+    heap->AllocRange(large ? kTitle64KBLow : kTitle4KBLow,
+                     (large ? kTitle64KBEnd : kTitle4KBEnd) - 1, adjusted_size,
+                     64 * 1024, allocation_type, protect, top_down, &address);
   }
   if (!address) {
     // Failed - assume no memory available.
@@ -187,19 +205,8 @@ dword_result_t NtAllocateVirtualMemory_entry(lpdword_t base_addr_ptr,
   }
 
   // Zero memory, if needed.
-  if (address && !(alloc_type & X_MEM_NOZERO)) {
-    if (alloc_type & X_MEM_COMMIT) {
-      if (!(protect & kMemoryProtectWrite)) {
-        heap->Protect(address, adjusted_size,
-                      kMemoryProtectRead | kMemoryProtectWrite);
-      }
-      if (!was_commited) {
-        kernel_memory()->Zero(address, adjusted_size);
-      }
-      if (!(protect & kMemoryProtectWrite)) {
-        heap->Protect(address, adjusted_size, protect);
-      }
-    }
+  if (!(alloc_type & X_MEM_NOZERO) && (alloc_type & X_MEM_COMMIT)) {
+    heap->ZeroPages(address, adjusted_size, protect);
   }
 
   XELOGD("NtAllocateVirtualMemory = {:08X}", address);
@@ -279,30 +286,81 @@ dword_result_t NtFreeVirtualMemory_entry(lpdword_t base_addr_ptr,
   // Set to TRUE when freeing external devkit memory.
   assert_true(debug_memory == 0);
 
-  if (!base_addr_value) {
-    return X_STATUS_MEMORY_NOT_ALLOCATED;
+  if (!IsTitleVirtualRange(base_addr_value, 1) ||
+      int32_t(region_size_value) < 0) {
+    return X_STATUS_INVALID_PARAMETER;
+  }
+
+  if (free_type != X_MEM_DECOMMIT && free_type != X_MEM_RELEASE) {
+    return X_STATUS_INVALID_PARAMETER;
   }
 
   auto heap = kernel_state()->memory()->LookupHeap(base_addr_value);
-  if (heap->heap_type() != HeapType::kGuestVirtual) {
+  if (!heap || heap->heap_type() != HeapType::kGuestVirtual) {
     return X_STATUS_INVALID_PARAMETER;
   }
-  bool result = false;
-  if (free_type == X_MEM_DECOMMIT) {
-    // If zero, we may need to query size (free whole region).
-    assert_not_zero(region_size_value);
 
-    region_size_value = xe::round_up(region_size_value, heap->page_size());
-    result = heap->Decommit(base_addr_value, region_size_value);
-  } else {
-    result = heap->Release(base_addr_value, &region_size_value);
-  }
-  if (!result) {
-    return X_STATUS_UNSUCCESSFUL;
+  const uint32_t page_size = heap->page_size();
+
+  if (free_type == X_MEM_RELEASE && !region_size_value) {
+    HeapAllocationInfo info = {};
+
+    if (!heap->QueryRegionInfo(base_addr_value, &info) || !info.state) {
+      return X_STATUS_MEMORY_NOT_ALLOCATED;
+    }
+
+    if (info.allocation_base != base_addr_value) {
+      return X_STATUS_FREE_VM_NOT_AT_BASE;
+    }
+
+    if (!heap->Release(base_addr_value, &region_size_value)) {
+      return X_STATUS_UNSUCCESSFUL;
+    }
+
+    *base_addr_ptr = base_addr_value;
+    *region_size_ptr = region_size_value;
+    return X_STATUS_SUCCESS;
   }
 
-  *base_addr_ptr = base_addr_value;
-  *region_size_ptr = region_size_value;
+  if (!IsTitleVirtualRange(base_addr_value, region_size_value)) {
+    return X_STATUS_INVALID_PARAMETER;
+  }
+
+  const uint32_t start = xe::round_up(base_addr_value, page_size);
+  const uint32_t end =
+      region_size_value
+          ? xe::round_up(base_addr_value + region_size_value, page_size)
+          : start;
+
+  HeapAllocationInfo first = {};
+
+  if (!heap->QueryRegionInfo(start, &first) || !first.state) {
+    return X_STATUS_MEMORY_NOT_ALLOCATED;
+  }
+
+  const uint32_t allocation_base = first.allocation_base;
+
+  if (!heap->VisitPages(start, end,
+                        [allocation_base](uint32_t, uint32_t state,
+                                          uint32_t page_allocation_base) {
+                          return state &&
+                                 page_allocation_base == allocation_base;
+                        })) {
+    return X_STATUS_UNABLE_TO_FREE_VM;
+  }
+
+  if (end > start) {
+    bool result = free_type == X_MEM_DECOMMIT
+                      ? heap->Decommit(start, end - start)
+                      : heap->ReleasePages(start, end - start);
+
+    if (!result) {
+      return X_STATUS_UNSUCCESSFUL;
+    }
+  }
+
+  *base_addr_ptr = start;
+  *region_size_ptr = end - start;
   return X_STATUS_SUCCESS;
 }
 DECLARE_XBOXKRNL_EXPORT1(NtFreeVirtualMemory, kMemory, kImplemented);
@@ -716,7 +774,7 @@ DECLARE_XBOXKRNL_EXPORT1(MmMapIoSpace, kMemory, kImplemented);
 
 struct X_POOL_ALLOC_HEADER {
   uint8_t unk_0;
-  uint8_t unk_1;
+  uint8_t block_size;
   uint8_t unk_2;  // set this to 170
   uint8_t unk_3;
   xe::be<uint32_t> tag;
@@ -731,6 +789,8 @@ uint32_t xeAllocatePoolTypeWithTag(PPCContext* context, uint32_t size,
         kernel_state()->memory()->SystemHeapAlloc(adjusted_size, 64);
 
     auto result_ptr = context->TranslateVirtual<X_POOL_ALLOC_HEADER*>(addr);
+    result_ptr->block_size = static_cast<uint8_t>(
+        xe::round_up(adjusted_size, kPoolBlockUnit) / kPoolBlockUnit);
     result_ptr->unk_2 = 170;
     result_ptr->tag = tag;
 
@@ -755,7 +815,7 @@ DECLARE_XBOXKRNL_EXPORT1(ExAllocatePoolWithTag, kMemory, kImplemented);
 
 dword_result_t ExAllocatePool_entry(dword_t size,
                                     const ppc_context_t& context) {
-  constexpr uint32_t none = 0x656E6F4E;  // 'None'
+  constexpr fourcc_t none = make_fourcc("None");
   return xeAllocatePoolTypeWithTag(context, size, none, 0);
 }
 DECLARE_XBOXKRNL_EXPORT1(ExAllocatePool, kMemory, kImplemented);
@@ -826,11 +886,12 @@ uint32_t xeMmCreateKernelStack(uint32_t stack_size, uint32_t type) {
   }
 
   const uint32_t stack_size_aligned = xe::round_up(stack_size, 0x1000u);
-  auto heap = kernel_memory()->LookupHeap(0x70000000);
+  const auto range = XThread::GetStackRange(stack_size_aligned, type == 2);
+  auto heap = kernel_memory()->LookupHeap(range.begin);
 
   uint32_t stack_address;
   if (!heap->AllocRange(
-          0x70000000, 0x7F000000, stack_size_aligned, heap->page_size(),
+          range.begin, range.end, stack_size_aligned, heap->page_size(),
           kMemoryAllocationReserve | kMemoryAllocationCommit,
           kMemoryProtectRead | kMemoryProtectWrite, false, &stack_address)) {
     return 0;

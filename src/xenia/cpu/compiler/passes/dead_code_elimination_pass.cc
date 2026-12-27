@@ -25,7 +25,7 @@ using xe::cpu::hir::Value;
 
 DeadCodeEliminationPass::DeadCodeEliminationPass() : CompilerPass() {}
 
-DeadCodeEliminationPass::~DeadCodeEliminationPass() {}
+DeadCodeEliminationPass::~DeadCodeEliminationPass() = default;
 
 bool DeadCodeEliminationPass::Run(HIRBuilder* builder) {
   // ContextPromotion/DSE will likely leave around a lot of dead statements.
@@ -150,9 +150,9 @@ bool DeadCodeEliminationPass::Run(HIRBuilder* builder) {
 void DeadCodeEliminationPass::MakeNopRecursive(Instr* i) {
   i->opcode = &hir::OPCODE_NOP_info;
   if (i->dest) {
-    i->dest->def = NULL;
+    i->dest->def = nullptr;
   }
-  i->dest = NULL;
+  i->dest = nullptr;
 
 #define MAKE_NOP_SRC(n)                                  \
   if (i->src##n##_use) {                                 \

@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "xenia/cpu/processor.h"
@@ -55,8 +56,9 @@ class GraphicsSystem {
   virtual void Shutdown();
 
   // May be called from any thread any number of times, even during recovery
-  // from a device loss.
-  void OnHostGpuLossFromAnyThread(bool is_responsible);
+  // from a device loss. The reason, if known, is shown in the crash dialog.
+  void OnHostGpuLossFromAnyThread(bool is_responsible,
+                                  std::string_view reason = {});
 
   RegisterFile* register_file() { return register_file_; }
   CommandProcessor* command_processor() const {
@@ -69,6 +71,11 @@ class GraphicsSystem {
 
   virtual void SetInterruptCallback(uint32_t callback, uint32_t user_data);
   void DispatchInterruptCallback(uint32_t source, uint32_t cpu);
+
+  // Stops calling into and writing to the memory of a title that is exiting.
+  void DetachTitle();
+  // Replaces the last frame of a terminated title with a black screen.
+  void ClearGuestOutput();
 
   virtual void ClearCaches();
 
@@ -128,8 +135,9 @@ class GraphicsSystem {
   ui::WindowedAppContext* app_context_ = nullptr;
   std::unique_ptr<ui::GraphicsProvider> provider_;
 
-  uint32_t interrupt_callback_ = 0;
-  uint32_t interrupt_callback_data_ = 0;
+  std::atomic<uint32_t> interrupt_callback_ = 0;
+  std::atomic<uint32_t> interrupt_callback_data_ = 0;
+  std::atomic<uint32_t> interrupt_dispatch_count_ = 0;
 
   std::atomic<bool> frame_limiter_worker_running_;
   kernel::object_ref<kernel::XHostThread> frame_limiter_worker_thread_;

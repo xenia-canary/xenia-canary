@@ -22,7 +22,7 @@ namespace vfs {
 
 using namespace xe::literals;
 
-VirtualFileSystem::VirtualFileSystem() {}
+VirtualFileSystem::VirtualFileSystem() = default;
 
 VirtualFileSystem::~VirtualFileSystem() {
   // Delete all devices.

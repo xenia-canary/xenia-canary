@@ -28,7 +28,7 @@ using xe::cpu::hir::HIRBuilder;
 ControlFlowSimplificationPass::ControlFlowSimplificationPass()
     : CompilerPass() {}
 
-ControlFlowSimplificationPass::~ControlFlowSimplificationPass() {}
+ControlFlowSimplificationPass::~ControlFlowSimplificationPass() = default;
 
 bool ControlFlowSimplificationPass::Run(HIRBuilder* builder) {
   // Walk forwards and kill any unreachable blocks.

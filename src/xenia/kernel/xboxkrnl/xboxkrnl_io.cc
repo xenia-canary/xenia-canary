@@ -386,6 +386,63 @@ dword_result_t NtWriteFile_entry(dword_t file_handle, dword_t event_handle,
 }
 DECLARE_XBOXKRNL_EXPORT1(NtWriteFile, kFileSystem, kImplemented);
 
+dword_result_t NtWriteFileGather_entry(
+    dword_t file_handle, dword_t event_handle, lpvoid_t apc_routine_ptr,
+    lpvoid_t apc_context, pointer_t<X_IO_STATUS_BLOCK> io_status_block,
+    lpdword_t segment_array, dword_t length, lpqword_t byte_offset_ptr) {
+  X_STATUS result = X_STATUS_SUCCESS;
+
+  auto ev = kernel_state()->object_table()->LookupObject<XEvent>(event_handle);
+
+  if (event_handle && !ev) {
+    result = X_STATUS_INVALID_HANDLE;
+  }
+
+  auto file = kernel_state()->object_table()->LookupObject<XFile>(file_handle);
+
+  if (!file) {
+    result = X_STATUS_INVALID_HANDLE;
+  }
+
+  if (XFAILED(result)) {
+    if (io_status_block) {
+      io_status_block->status = result;
+      io_status_block->information = 0;
+    }
+
+    return result;
+  }
+
+  // Always completes synchronously, like NtReadFileScatter.
+  uint32_t bytes_written = 0;
+  result = file->WriteGather(
+      segment_array.guest_address(), length,
+      byte_offset_ptr ? static_cast<uint64_t>(*byte_offset_ptr) : -1,
+      &bytes_written, apc_context);
+
+  if (io_status_block) {
+    io_status_block->status = result;
+    io_status_block->information = XSUCCEEDED(result) ? bytes_written : 0;
+  }
+
+  // The APC must be delivered even though the write completed immediately.
+  // The low bit probably means do not queue to IO ports.
+  if ((uint32_t)apc_routine_ptr & ~1) {
+    if (apc_context) {
+      auto thread = XThread::GetCurrentThread();
+      thread->EnqueueApc(static_cast<uint32_t>(apc_routine_ptr) & ~1u,
+                         apc_context, io_status_block, 0);
+    }
+  }
+
+  if (ev) {
+    ev->Set(0, false);
+  }
+
+  return result;
+}
+DECLARE_XBOXKRNL_EXPORT1(NtWriteFileGather, kFileSystem, kImplemented);
+
 dword_result_t NtCreateIoCompletion_entry(
     lpdword_t out_handle, dword_t desired_access,
     pointer_t<X_OBJECT_ATTRIBUTES> object_attribs,

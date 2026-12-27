@@ -15,8 +15,7 @@ namespace xe {
 namespace kernel {
 namespace xam {
 
-Property::Property(const Property& property)
-    : UserData(property), property_id_(property.property_id_) {}
+Property::Property(const Property& property) = default;
 
 Property::Property(uint32_t property_id, UserDataTypes property_data)
     : UserData(get_type(property_id), property_data) {

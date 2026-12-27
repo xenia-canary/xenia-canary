@@ -73,7 +73,7 @@ Entry::Status EntryTable::GetOrCreate(uint32_t address, Entry** out_entry) {
     entry->address = address;
     entry->end_address = 0;
     entry->status = Entry::STATUS_COMPILING;
-    entry->function = 0;
+    entry->function = nullptr;
     map_.InsertAt(address, entry, idx);
     // map_[address] = entry;
     status = Entry::STATUS_NEW;
@@ -102,6 +102,16 @@ void EntryTable::Delete(uint32_t address) {
   uint32_t idx = map_.IndexForKey(address);
   if (idx != map_.size() && *map_.KeyAt(idx) == address) {
     map_.EraseAt(idx);
+  }
+}
+
+void EntryTable::DeleteFailed() {
+  auto global_lock = global_critical_region_.Acquire();
+
+  for (uint32_t idx = map_.size(); idx-- > 0;) {
+    if (map_.Values()[idx]->status == Entry::STATUS_FAILED) {
+      map_.EraseAt(idx);
+    }
   }
 }
 

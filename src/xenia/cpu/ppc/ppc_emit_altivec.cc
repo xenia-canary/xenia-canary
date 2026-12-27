@@ -132,7 +132,7 @@ static void StoreSatForPackD3D(PPCHIRBuilder& f, Value* input, uint32_t type) {
 }
 
 // Most of this file comes from:
-// http://biallas.net/doc/vmx128/vmx128.txt
+// https://biallas.net/doc/vmx128/vmx128.txt
 // https://github.com/kakaroto/ps3ida/blob/master/plugins/PPCAltivec/src/main.cpp
 // https://sannybuilder.com/forums/viewtopic.php?id=190
 

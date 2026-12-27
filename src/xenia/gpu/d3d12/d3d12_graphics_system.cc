@@ -20,9 +20,9 @@ namespace xe {
 namespace gpu {
 namespace d3d12 {
 
-D3D12GraphicsSystem::D3D12GraphicsSystem() {}
+D3D12GraphicsSystem::D3D12GraphicsSystem() = default;
 
-D3D12GraphicsSystem::~D3D12GraphicsSystem() {}
+D3D12GraphicsSystem::~D3D12GraphicsSystem() = default;
 
 bool D3D12GraphicsSystem::IsAvailable() {
   return xe::ui::d3d12::D3D12Provider::IsD3D12APIAvailable();

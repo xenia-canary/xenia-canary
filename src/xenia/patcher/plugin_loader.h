@@ -10,14 +10,12 @@
 #ifndef XENIA_PLUGIN_LOADER_H_
 #define XENIA_PLUGIN_LOADER_H_
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wabsolute-value"
-#endif
-#include "third_party/tomlplusplus/toml.hpp"
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "xenia/base/toml_fwd.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/memory.h"
 
@@ -42,6 +40,9 @@ class PluginLoader {
   bool IsAnyPluginForTitleAvailable(const uint32_t title_id,
                                     const uint64_t module_hash) const;
   bool IsAnyPluginLoaded() { return is_any_plugin_loaded_; }
+  // Called when the title exits. Plugin modules are unloaded with the title,
+  // this removes their device so the next title can mount its own.
+  void UnloadTitlePlugins();
 
  private:
   void LoadConfigs();

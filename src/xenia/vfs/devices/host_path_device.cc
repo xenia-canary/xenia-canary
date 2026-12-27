@@ -61,6 +61,30 @@ Entry* HostPathDevice::ResolvePath(const std::string_view path) {
   return root_entry_->ResolvePath(path);
 }
 
+Entry* HostPathDevice::AddHostEntry(const std::string_view name) {
+  auto global_lock = global_critical_region_.Acquire();
+
+  auto root_entry = static_cast<HostPathEntry*>(root_entry_.get());
+  if (auto entry = root_entry->GetChild(name)) {
+    return entry;
+  }
+
+  const auto full_path = host_path_ / xe::to_path(name);
+  auto file_info = xe::filesystem::GetInfo(full_path);
+  if (!file_info) {
+    return nullptr;
+  }
+
+  auto child =
+      HostPathEntry::Create(this, root_entry, full_path, file_info.value());
+  root_entry->children_.push_back(std::unique_ptr<Entry>(child));
+
+  if (file_info->type == xe::filesystem::FileInfo::Type::kDirectory) {
+    PopulateEntry(child);
+  }
+  return child;
+}
+
 void HostPathDevice::PopulateEntry(HostPathEntry* parent_entry) {
   std::vector<std::filesystem::path> ancestors;
   PopulateEntry(parent_entry, ancestors);

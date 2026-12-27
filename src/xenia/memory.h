@@ -10,11 +10,14 @@
 #ifndef XENIA_MEMORY_H_
 #define XENIA_MEMORY_H_
 
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -47,6 +50,12 @@ enum class HeapType : uint8_t {
 enum MemoryAllocationFlag : uint32_t {
   kMemoryAllocationReserve = 1 << 0,
   kMemoryAllocationCommit = 1 << 1,
+};
+
+enum class PageAllocResult : uint8_t {
+  kSuccess,
+  kConflictingAddresses,
+  kNoMemory,
 };
 
 enum MemoryProtectFlag : uint32_t {
@@ -177,6 +186,9 @@ class BaseHeap {
   // Dumps information about all allocations within the heap to the log.
   void DumpMap();
 
+  // Returns the base address and size of every allocation within the heap.
+  std::vector<std::pair<uint32_t, uint32_t>> GetAllocations();
+
   // Allocates pages with the given properties and allocation strategy.
   // This can reserve and commit the pages as well as set protection modes.
   // This will fail if not enough contiguous pages can be found.
@@ -210,12 +222,32 @@ class BaseHeap {
   // Partial overlapping pages will also be released.
   virtual bool Release(uint32_t address, uint32_t* out_region_size = nullptr);
 
+  // Releases whole pages from inside one region, splitting the region.
+  bool ReleasePages(uint32_t address, uint32_t size);
+
   // Modifies the protection mode of pages within the given range.
   virtual bool Protect(uint32_t address, uint32_t size, uint32_t protect,
                        uint32_t* old_protect = nullptr);
 
   // Queries information about the given region of pages.
   bool QueryRegionInfo(uint32_t base_address, HeapAllocationInfo* out_info);
+
+  // Visits each page in [start, end) until visit returns false.
+  bool VisitPages(uint32_t start, uint32_t end,
+                  const std::function<bool(uint32_t address, uint32_t state,
+                                           uint32_t allocation_base)>& visit);
+
+  // Whether every page in [start, end) has the state bits, or is free if 0.
+  bool PagesHaveState(uint32_t start, uint32_t end, uint32_t state);
+
+  // Zeroes pages, making them writable for the write if they aren't.
+  void ZeroPages(uint32_t address, uint32_t size, uint32_t protect);
+
+  // Reserves, commits or resets the whole pages of a range at a base, and
+  // returns the pages covered in address and size.
+  PageAllocResult AllocPagesAt(uint32_t* address, uint32_t* size,
+                               uint32_t allocation_type, uint32_t protect,
+                               bool reset, bool zero);
 
   // Queries the size of the region containing the given address.
   bool QuerySize(uint32_t address, uint32_t* out_size);
@@ -312,6 +344,9 @@ class PhysicalHeap : public BaseHeap {
   bool Decommit(uint32_t address, uint32_t size) override;
   bool Release(uint32_t base_address,
                uint32_t* out_region_size = nullptr) override;
+  // Releases the region in this view only, leaving the physical memory to be
+  // released separately (it may be mapped in other views as well).
+  bool ReleaseView(uint32_t base_address);
   bool Protect(uint32_t address, uint32_t size, uint32_t protect,
                uint32_t* old_protect = nullptr) override;
 
@@ -334,6 +369,28 @@ class PhysicalHeap : public BaseHeap {
                         bool invalidate_unwatched = false);
 
   uint32_t GetPhysicalAddress(uint32_t address) const;
+
+  bool PhysicalRangeToSystemPages(uint32_t physical_address, uint32_t length,
+                                  uint32_t& system_page_first_out,
+                                  uint32_t& system_page_last_out) const;
+  void SystemPagesToPhysicalRange(uint32_t system_page_first,
+                                  uint32_t system_page_last,
+                                  uint32_t& physical_address_out,
+                                  uint32_t& length_out) const;
+  bool AnySystemPageReadWatched(uint32_t system_page_first,
+                                uint32_t system_page_last) const;
+  void UnwatchReadSystemPages(uint32_t system_page_first,
+                              uint32_t system_page_last);
+
+  void UnwatchReadPhysicalRange(uint32_t physical_address, uint32_t length) {
+    uint32_t system_page_first, system_page_last;
+
+    if (PhysicalRangeToSystemPages(physical_address, length, system_page_first,
+                                   system_page_last) &&
+        AnySystemPageReadWatched(system_page_first, system_page_last)) {
+      UnwatchReadSystemPages(system_page_first, system_page_last);
+    }
+  }
 
   uint32_t SystemPagenumToGuestPagenum(uint32_t num) const {
     return ((num << system_page_shift_) - host_address_offset()) >>
@@ -392,6 +449,9 @@ class PhysicalHeap : public BaseHeap {
     // Whether the first access of each page triggers read callbacks. These
     // pages are protected no-access. The watch is one-shot, cleared on access.
     uint64_t notify_on_read = 0;
+    // Read-watched pages not allocated in this view, made read-write when
+    // unwatched.
+    uint64_t read_watch_alias = 0;
   };
   // Protected by global_critical_region. Flags for each 64 system pages,
   // interleaved as blocks, so bit scan can be used to quickly extract ranges.
@@ -571,14 +631,11 @@ class Memory {
   // RegisterPhysicalMemoryInvalidationCallback.
   void UnregisterPhysicalMemoryInvalidationCallback(void* callback_handle);
 
-  // Called on the first CPU access of a page armed as a read watch (via
-  // EnablePhysicalMemoryAccessCallbacks with data providers). The page is
-  // downgraded and unwatched right after, so it fires once per arm. Must be
-  // lightweight and non-blocking. It runs in the fault handler under the global
-  // critical region.
-  typedef void (*PhysicalMemoryReadCallback)(void* context_ptr,
-                                             uint32_t physical_address_start,
-                                             uint32_t length);
+  // Called on a read-watched page's first access and before a write to one
+  // lands. Returns the range it provided, which is unwatched too. Runs in the
+  // fault handler, so it may wait for the GPU but not the GPU thread.
+  typedef std::pair<uint32_t, uint32_t> (*PhysicalMemoryReadCallback)(
+      void* context_ptr, uint32_t physical_address_start, uint32_t length);
   void* RegisterPhysicalMemoryReadCallback(PhysicalMemoryReadCallback callback,
                                            void* callback_context);
   void UnregisterPhysicalMemoryReadCallback(void* callback_handle);
@@ -588,6 +645,9 @@ class Memory {
   void EnablePhysicalMemoryAccessCallbacks(
       uint32_t physical_address, uint32_t length,
       bool enable_invalidation_notifications, bool enable_data_providers);
+
+  // Must be called under the global critical region.
+  void UnwatchPhysicalMemoryReads(uint32_t physical_address, uint32_t length);
 
   // Forces triggering of watch callbacks for a virtual address range if pages
   // are watched there and unwatching them. Returns whether any page was
@@ -637,6 +697,16 @@ class Memory {
   // Dumps a map of all allocated memory to the log.
   void DumpMap();
 
+  // Records the allocations that exist before a title is launched, so the
+  // allocations made by titles can be told apart from system ones.
+  void CaptureSystemAllocations();
+  bool has_system_allocations() const { return has_system_allocations_; }
+  // Releases every allocation a title could have made since
+  // CaptureSystemAllocations, except those containing one of the
+  // preserved_addresses.
+  void ReleaseTitleAllocations(
+      const std::vector<uint32_t>& preserved_addresses);
+
   bool Save(ByteStream* stream);
   bool Restore(ByteStream* stream);
 
@@ -646,6 +716,9 @@ class Memory {
  private:
   int MapViews(uint8_t* mapping_base);
   void UnmapViews();
+
+  // Heaps titles allocate from. Executable images are released on unload.
+  std::array<BaseHeap*, 6> GetTitleHeaps();
 
   static uint32_t HostToGuestVirtualThunk(const void* context,
                                           const void* host_address);
@@ -694,6 +767,11 @@ class Memory {
     PhysicalHeap vC0000000;
     PhysicalHeap vE0000000;
   } heaps_;
+
+  bool has_system_allocations_ = false;
+  std::unordered_set<uint32_t> system_allocations_;
+  // Of the physical heap, whose addresses overlap the ones of v00000000.
+  std::unordered_set<uint32_t> system_physical_allocations_;
 
   friend class BaseHeap;
 

@@ -229,6 +229,11 @@ enum X_KWAIT_REASON : uint16_t {
   WaitUnk3 = 3,
 };
 
+enum X_KPROCESSOR_MODE : uint32_t {
+  KernelMode = 0,
+  UserMode = 1,
+};
+
 // https://www.geoffchappell.com/studies/windows/km/ntoskrnl/inc/ntos/ke_x/kwait_block.htm
 //  pretty much the vista KWAIT_BLOCK verbatim, except that sparebyte is gone
 //  and WaitType is 2 bytes instead of 1
@@ -244,7 +249,6 @@ struct X_KWAIT_BLOCK {
   // WAIT_ALL or WAIT_ANY
   xe::be<X_KWAIT_REASON> wait_type;
 };
-
 static_assert_size(X_KWAIT_BLOCK, 0x18);
 
 struct X_KTIMER {
@@ -384,8 +388,19 @@ class XThread : public XObject, public cpu::Thread {
  public:
   static const XObject::Type kObjectType = XObject::Type::Thread;
 
+  static constexpr uint32_t kStack4KBAddressRangeBegin = 0x30000000;
+  static constexpr uint32_t kSystemStack4KBAddressRangeBegin = 0x3A000000;
+  static constexpr uint32_t kStack4KBAddressRangeEnd = 0x3FFF0000;
   static constexpr uint32_t kStackAddressRangeBegin = 0x70000000;
+  static constexpr uint32_t kSystemStackAddressRangeBegin = 0x7A000000;
   static constexpr uint32_t kStackAddressRangeEnd = 0x7F000000;
+
+  struct StackRange {
+    uint32_t begin;
+    uint32_t end;
+  };
+
+  static StackRange GetStackRange(uint32_t size, bool system);
 
   static constexpr uint32_t kThreadKernelStackSize = 0xF0;
 

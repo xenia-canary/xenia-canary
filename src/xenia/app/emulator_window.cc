@@ -9,6 +9,8 @@
 
 #include "xenia/app/emulator_window.h"
 
+#include <regex>
+
 #include "third_party/imgui/imgui.h"
 #include "third_party/stb/stb_image_write.h"
 #if defined(__clang__)
@@ -286,6 +288,8 @@ void EmulatorWindow::OnEmulatorInitialized() {
 
   emulator_initialized_ = true;
   window_->SetMainMenuEnabled(true);
+  UpdateTitle();
+
   // When the user can see that the emulator isn't initializing anymore (the
   // menu isn't disabled), enter fullscreen if requested.
   if (cvars::fullscreen) {
@@ -792,6 +796,9 @@ bool EmulatorWindow::Initialize() {
         MenuItem::Create(MenuItem::Type::kString, "&Open...", "Ctrl+O",
                          std::bind(&EmulatorWindow::FileOpen, this)));
     file_menu->AddChild(std::move(recent_menu));
+    file_menu->AddChild(
+        MenuItem::Create(MenuItem::Type::kString, "&Stop Game",
+                         std::bind(&EmulatorWindow::FileClose, this)));
     file_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
     zar_menu->AddChild(
         MenuItem::Create(MenuItem::Type::kString, "Create",
@@ -800,13 +807,6 @@ bool EmulatorWindow::Initialize() {
         MenuItem::Create(MenuItem::Type::kString, "Extract",
                          std::bind(&EmulatorWindow::ExtractZarchive, this)));
     file_menu->AddChild(std::move(zar_menu));
-#ifdef DEBUG
-    file_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
-    file_menu->AddChild(
-        MenuItem::Create(MenuItem::Type::kString, "Close",
-                         std::bind(&EmulatorWindow::FileClose, this)));
-#endif  // #ifdef DEBUG
-    file_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
     file_menu->AddChild(MenuItem::Create(
         MenuItem::Type::kString, "Show content directory...",
         std::bind(&EmulatorWindow::ShowContentDirectory, this)));
@@ -1183,17 +1183,23 @@ void EmulatorWindow::OnMouseUp(const ui::MouseEvent& e) {
 }
 
 void EmulatorWindow::TakeScreenshot() {
-  xe::ui::RawImage image;
-
-  imgui_drawer_->EnableNotifications(false);
-
-  if (!GetGraphicsSystemPresenter()->CaptureGuestOutput(image) ||
-      GetGraphicsSystemPresenter() == nullptr) {
+  ui::Presenter* presenter = GetGraphicsSystemPresenter();
+  if (!presenter) {
     XELOGE("Failed to capture guest output for screenshot");
     return;
   }
 
+  xe::ui::RawImage image;
+
+  imgui_drawer_->EnableNotifications(false);
+  const bool captured = presenter->CaptureGuestOutput(image);
   imgui_drawer_->EnableNotifications(true);
+
+  if (!captured) {
+    XELOGE("Failed to capture guest output for screenshot");
+    return;
+  }
+
   ExportScreenshot(image);
 }
 
@@ -1214,17 +1220,19 @@ void EmulatorWindow::ExportScreenshot(const xe::ui::RawImage& image) {
     return;
   }
 
-  // Find where xenia.exe or xenia_canary.exe is located and create a
-  // screenshots folder
-  auto screenshot_path =
-      (xe::filesystem::GetExecutableFolder() / "screenshots" / title_id);
-
-  if (!std::filesystem::exists(screenshot_path)) {
-    std::filesystem::create_directories(screenshot_path);
+  auto screenshot_path = emulator()->storage_root() / "screenshots" / title_id;
+  std::error_code error;
+  std::filesystem::create_directories(screenshot_path, error);
+  if (error) {
+    XELOGE("Failed to create screenshot directory {}: {}", screenshot_path,
+           error.message());
+    return;
   }
 
   std::string filename = fmt::format("{} - {}.png", title_id, datetime);
-  SaveImage(screenshot_path / filename, image);
+  if (!SaveImage(screenshot_path / filename, image)) {
+    return;
+  }
 
   const std::string notification_text =
       fmt::format("Screenshot saved: {}", filename);
@@ -1236,12 +1244,12 @@ void EmulatorWindow::ExportScreenshot(const xe::ui::RawImage& image) {
 }
 
 // Converts a RawImage into a PNG file
-void EmulatorWindow::SaveImage(const std::filesystem::path& filepath,
+bool EmulatorWindow::SaveImage(const std::filesystem::path& filepath,
                                const xe::ui::RawImage& image) {
   auto file = std::ofstream(filepath, std::ios::binary);
   if (!file.is_open()) {
     XELOGE("Failed to open file for writing: {}", filepath);
-    return;
+    return false;
   }
 
   auto result = stbi_write_png_to_func(
@@ -1251,10 +1259,12 @@ void EmulatorWindow::SaveImage(const std::filesystem::path& filepath,
       },
       &file, image.width, image.height, 4, image.data.data(),
       (int)image.stride);
-  if (result == 0) {
+  file.close();
+  if (result == 0 || !file) {
     XELOGE("Failed to write PNG to file: {}", filepath);
-    return;
+    return false;
   }
+  return true;
 }
 
 void EmulatorWindow::ToggleFullscreenOnDoubleClick() {
@@ -1321,7 +1331,28 @@ void EmulatorWindow::FileOpen() {
   }
 }
 
-void EmulatorWindow::FileClose() { emulator_->TerminateTitle(); }
+void EmulatorWindow::FileClose() {
+  emulator_->TerminateTitle();
+  ClearLoaderData();
+  UpdateTitle();
+}
+
+void EmulatorWindow::ExitToDashboard() {
+  FileClose();
+
+  new xe::ui::HostNotificationWindow(imgui_drawer(), "Title Exited",
+                                     "The title exited to the dashboard.", 0);
+}
+
+void EmulatorWindow::ClearLoaderData() {
+  // A swap's launch path and data must not apply to the next title opened.
+  auto xam = emulator_->kernel_state()->GetKernelModule<kernel::xam::XamModule>(
+      "xam.xex");
+
+  if (xam) {
+    xam->loader_data() = {};
+  }
+}
 
 void EmulatorWindow::InstallContent() {
   std::vector<std::filesystem::path> paths;
@@ -2387,6 +2418,36 @@ xe::X_STATUS EmulatorWindow::RunTitle(
   return result;
 }
 
+xe::X_STATUS EmulatorWindow::LaunchNextTitle() {
+  auto xam = emulator_->kernel_state()->GetKernelModule<kernel::xam::XamModule>(
+      "xam.xex");
+
+  // Closed from the window meanwhile, which also dropped the launch request.
+  if (!xam || !emulator_->is_title_open() ||
+      xam->loader_data().host_path.empty()) {
+    return X_STATUS_UNSUCCESSFUL;
+  }
+
+  const std::filesystem::path host_path = xam->loader_data().host_path;
+
+  emulator_->TerminateTitle();
+
+  const xe::X_STATUS result = RunTitle(host_path);
+
+  if (result != X_STATUS_SUCCESS) {
+    ClearLoaderData();
+    UpdateTitle();
+    XELOGE("Failed to launch {} requested by the title: {:08X}",
+           xe::path_to_utf8(host_path), result);
+    new xe::ui::HostNotificationWindow(
+        imgui_drawer(), "Launch Failed",
+        "The title requested another executable that could not be launched.",
+        0);
+  }
+
+  return result;
+}
+
 void EmulatorWindow::RunPreviouslyPlayedTitle() {
   if (recently_launched_titles_.size() >= 1) {
     RunTitle(recently_launched_titles_[0].path_to_file);
@@ -2444,6 +2505,14 @@ void EmulatorWindow::LoadRecentlyLaunchedTitles() {
         continue;
       }
 
+      if (std::ranges::any_of(recently_launched_titles_,
+                              [&path_to_file](const RecentTitleEntry& other) {
+                                return xe::filesystem::IsSamePath(
+                                    other.path_to_file, path_to_file);
+                              })) {
+        continue;
+      }
+
       recently_launched_titles_.push_back(
           {title_name, path_to_file, last_run_time});
     }
@@ -2456,15 +2525,10 @@ void EmulatorWindow::AddRecentlyLaunchedTitle(
     return;
   }
 
-  // Check if game is already on list and pop it to front
-  auto entry_index =
-      std::ranges::find_if(std::as_const(recently_launched_titles_),
-                           [&title_name](const RecentTitleEntry& entry) {
-                             return entry.title_name == title_name;
-                           });
-  if (entry_index != recently_launched_titles_.cend()) {
-    recently_launched_titles_.erase(entry_index);
-  }
+  std::erase_if(recently_launched_titles_, [&path_to_file](
+                                               const RecentTitleEntry& entry) {
+    return xe::filesystem::IsSamePath(entry.path_to_file, path_to_file);
+  });
 
   recently_launched_titles_.insert(recently_launched_titles_.cbegin(),
                                    {title_name, path_to_file, time(nullptr)});

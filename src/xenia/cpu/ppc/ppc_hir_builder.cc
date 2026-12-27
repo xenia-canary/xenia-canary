@@ -9,8 +9,8 @@
 
 #include "xenia/cpu/ppc/ppc_hir_builder.h"
 
-#include <stddef.h>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 
 #include "third_party/fmt/include/fmt/format.h"
@@ -77,8 +77,8 @@ void PPCHIRBuilder::Reset() {
   function_ = nullptr;
   start_address_ = 0;
   instr_count_ = 0;
-  instr_offset_list_ = NULL;
-  label_list_ = NULL;
+  instr_offset_list_ = nullptr;
+  label_list_ = nullptr;
   with_debug_info_ = false;
   HIRBuilder::Reset();
 }
@@ -136,7 +136,7 @@ bool PPCHIRBuilder::Emit(GuestFunction* function, uint32_t flags) {
       MarkLabel(label);
     }
 
-    Instr* first_instr = 0;
+    Instr* first_instr = nullptr;
     if (with_debug_info_) {
       if (label) {
         AnnotateLabel(address, label);

@@ -14,7 +14,7 @@
 
 namespace xe {
 namespace kernel {
-NUIController::NUIController() {};
+NUIController::NUIController() = default;
 bool NUIController::NuiInitialized() {
   // TODO(boma): Proper device readiness.
   return (KernelState::shared()->xconfig()->ReadSetting<uint32_t>(

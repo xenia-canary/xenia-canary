@@ -54,6 +54,7 @@
 #include "xenia/ui/imgui_dialog.h"
 #include "xenia/ui/imgui_drawer.h"
 #include "xenia/ui/imgui_host_notification.h"
+#include "xenia/ui/native_crash_dialog.h"
 #include "xenia/ui/window.h"
 #include "xenia/ui/windowed_app_context.h"
 #include "xenia/vfs/device.h"
@@ -171,6 +172,10 @@ Emulator::Emulator(const std::filesystem::path& command_line,
 Emulator::~Emulator() {
   // Note that we delete things in the reverse order they were initialized.
 
+  if (display_window_) {
+    xe::SetFatalErrorHandler(nullptr);
+  }
+
   // Give the systems time to shutdown before we delete them.
   if (graphics_system_) {
     graphics_system_->Shutdown();
@@ -207,6 +212,18 @@ X_STATUS Emulator::Setup(
 
   display_window_ = display_window;
   imgui_drawer_ = imgui_drawer;
+
+  if (display_window_) {
+    xe::SetFatalErrorHandler([this](std::string_view message) {
+      xe::ui::CrashReport report;
+      report.heading = "A fatal error occurred";
+      report.description =
+          "Emulation cannot continue and will close. Copy the details or "
+          "attach the log when reporting this error.";
+      report.details.emplace_back("Error", std::string(message));
+      return ShowNativeCrashDialog(std::move(report));
+    });
+  }
 
   // Initialize clock.
   // 360 uses a 50MHz clock.
@@ -365,9 +382,43 @@ X_STATUS Emulator::TerminateTitle() {
   }
 
   kernel_state_->TerminateTitle();
+
+  if (audio_media_player_) {
+    audio_media_player_->ResetForTitleTermination();
+  }
+
+  if (graphics_system_) {
+    graphics_system_->ClearGuestOutput();
+  }
+
+  // Destroying the main thread frees its stack and TLS, so it must happen
+  // before the title memory is released.
+  main_thread_.reset();
+
+  // Release everything the title allocated, keeping the memory of host threads
+  // created while it was running.
+  memory_->ReleaseTitleAllocations(
+      kernel_state_->GetHostThreadGuestAddresses());
+
+  file_system_->UnregisterSymbolicLink(kDefaultPartitionSymbolicLink);
+  file_system_->UnregisterSymbolicLink(kDefaultGameSymbolicLink);
+
+  if (!title_mount_path_.empty()) {
+    file_system_->UnregisterDevice(title_mount_path_);
+    title_mount_path_.clear();
+  }
+
+  plugin_loader_->UnloadTitlePlugins();
+  patcher_->Reset();
+
   title_id_ = std::nullopt;
   title_name_ = "";
   title_version_ = "";
+
+  if (display_window_) {
+    display_window_->ResetIcon();
+  }
+
   on_terminate();
   return X_STATUS_SUCCESS;
 }
@@ -421,7 +472,7 @@ uint64_t Emulator::GetPersistentEmulatorFlags() {
     return 0ULL;
   }
 
-  lstat = RegQueryValueExA(xenia_hkey, "XEFLAGS", 0, NULL,
+  lstat = RegQueryValueExA(xenia_hkey, "XEFLAGS", nullptr, nullptr,
                            reinterpret_cast<LPBYTE>(&value), &value_size);
   RegCloseKey(xenia_hkey);
   if (lstat) {
@@ -466,6 +517,8 @@ X_STATUS Emulator::MountPath(const std::filesystem::path& path,
     XELOGE("Unable to register the input file to {}.", mount_path);
     return X_STATUS_NO_SUCH_FILE;
   }
+
+  title_mount_path_ = mpath;
 
   file_system_->UnregisterSymbolicLink(kDefaultPartitionSymbolicLink);
   file_system_->UnregisterSymbolicLink(kDefaultGameSymbolicLink);
@@ -707,8 +760,7 @@ X_STATUS Emulator::DataMigration(const uint64_t xuid) {
   // Savefiles must go to user specific directory
   // Everything else goes to common
   const auto titles_to_move = xe::filesystem::FilterByName(
-      xe::filesystem::ListDirectories(content_root_),
-      std::regex("[A-Fa-f0-9]{8}"));
+      xe::filesystem::ListDirectories(content_root_), "[A-Fa-f0-9]{8}");
 
   for (const auto& title : titles_to_move) {
     if (xe::path_to_utf8(title.name) == "FFFE07D1" ||
@@ -719,7 +771,7 @@ X_STATUS Emulator::DataMigration(const uint64_t xuid) {
 
     const auto content_type_dirs = xe::filesystem::FilterByName(
         xe::filesystem::ListDirectories(title.path / title.name),
-        std::regex("[A-Fa-f0-9]{8}"));
+        "[A-Fa-f0-9]{8}");
 
     for (const auto& content_type : content_type_dirs) {
       const std::string used_xuid =
@@ -1444,11 +1496,7 @@ static std::string FormatCrashDump(kernel::XThread* thread,
   return dump;
 }
 
-void Emulator::ShowCrashDialog(ui::CrashReport report) {
-  if (!display_window_ || !imgui_drawer_) {
-    return;
-  }
-
+void Emulator::AddCrashReportContext(ui::CrashReport& report) {
   std::vector<std::pair<std::string, std::string>> title_details;
 
   if (is_title_open()) {
@@ -1480,12 +1528,34 @@ void Emulator::ShowCrashDialog(ui::CrashReport report) {
 
   report.details.insert(report.details.begin(), title_details.begin(),
                         title_details.end());
-  report.details.emplace_back("Xenia build", XE_BUILD_BRANCH
-                              "@" XE_BUILD_COMMIT_SHORT " on " XE_BUILD_DATE);
+  report.details.emplace_back("Platform", xe::GetPlatformDescription());
+  report.details.emplace_back(
+      "Build", XE_BUILD_BRANCH "@" XE_BUILD_COMMIT_SHORT " on " XE_BUILD_DATE);
+}
+
+void Emulator::ShowCrashDialog(ui::CrashReport report) {
+  if (!display_window_ || !imgui_drawer_) {
+    return;
+  }
+
+  AddCrashReportContext(report);
 
   display_window_->app_context().CallInUIThreadSynchronous([this, &report]() {
     xe::ui::ShowCrashDialog(imgui_drawer_, std::move(report));
   });
+}
+
+bool Emulator::ShowNativeCrashDialog(ui::CrashReport report) {
+  if (!display_window_) {
+    return false;
+  }
+
+  AddCrashReportContext(report);
+
+  // Shown on the calling thread, as the UI thread may be blocked waiting on
+  // whatever crashed.
+  xe::ui::ShowNativeCrashDialog(report, display_window_);
+  return true;
 }
 
 bool Emulator::ExceptionCallbackThunk(Exception* ex, void* data) {
@@ -1582,7 +1652,16 @@ bool Emulator::ExceptionCallback(Exception* ex) {
 void Emulator::WaitUntilExit() {
   while (true) {
     if (main_thread_) {
-      xe::threading::Wait(main_thread_->thread(), false);
+      // The title may also request to exit (launch another executable or
+      // return to the dashboard) from any of its threads, it is then
+      // terminated from the host.
+      xe::threading::WaitHandle* wait_handles[] = {main_thread_->thread(),
+                                                   title_exit_event_.get()};
+      xe::threading::WaitAny(wait_handles, xe::countof(wait_handles), false);
+    }
+
+    if (title_exit_request_ != TitleExitRequest::kNone) {
+      break;
     }
 
     if (restoring_) {
@@ -1702,6 +1781,9 @@ X_STATUS Emulator::CompleteLaunch(const std::filesystem::path& path,
                      std::string("\\Cache1")};
   auto null_device =
       std::make_unique<vfs::NullDevice>("\\Device\\Harddisk0", null_paths);
+  // Registered by a previously launched title.
+  file_system_->UnregisterDevice(null_device->mount_path());
+
   if (null_device->Initialize()) {
     file_system_->RegisterDevice(std::move(null_device));
   }
@@ -1714,6 +1796,12 @@ X_STATUS Emulator::CompleteLaunch(const std::filesystem::path& path,
 
   // Allow xam to request module loads.
   auto xam = kernel_state()->GetKernelModule<kernel::xam::XamModule>("xam.xex");
+
+  // Anything allocated from now on belongs to titles and is released when
+  // they are terminated.
+  if (!memory_->has_system_allocations()) {
+    memory_->CaptureSystemAllocations();
+  }
 
   XELOGI("Loading module {}", module_path);
   auto module = kernel_state_->LoadUserModule(module_path);

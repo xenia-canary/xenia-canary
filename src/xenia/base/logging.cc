@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 #include "third_party/disruptorplus/include/disruptorplus/multi_threaded_claim_strategy.hpp"
 #include "third_party/disruptorplus/include/disruptorplus/ring_buffer.hpp"
@@ -85,7 +87,9 @@ thread_local char thread_log_buffer_[64_KiB];
 
 FileLogSink::~FileLogSink() {
   if (file_) {
+    WriteBuffer();
     fflush(file_);
+
     if (owns_file_) {
       fclose(file_);
     }
@@ -93,15 +97,35 @@ FileLogSink::~FileLogSink() {
 }
 
 void FileLogSink::Write(const char* buf, size_t size) {
-  if (file_) {
-    fwrite(buf, 1, size, file_);
+  if (!file_) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(buffer_mutex_);
+  buffer_.append(buf, size);
+
+  if (buffer_.size() >= kBufferSize) {
+    WriteBuffer();
   }
 }
 
 void FileLogSink::Flush() {
-  if (file_) {
-    fflush(file_);
+  if (!file_) {
+    return;
   }
+
+  std::lock_guard<std::mutex> lock(buffer_mutex_);
+  WriteBuffer();
+  fflush(file_);
+}
+
+void FileLogSink::WriteBuffer() {
+  if (buffer_.empty()) {
+    return;
+  }
+
+  fwrite(buffer_.data(), 1, buffer_.size(), file_);
+  buffer_.clear();
 }
 
 void DebugPrintLogSink::Write(const char* buf, size_t size) {
@@ -256,6 +280,7 @@ class Logger {
   static constexpr size_t kBlockIndexMask = kBlockCount - 1;
 
   static constexpr size_t kMaxLineLength = kBufferSize / 2 - sizeof(LogLine);
+  static constexpr size_t kMaxBatchBlockCount = kBlockCount / 2;
 
   static const size_t kClaimStrategyFootprint =
       sizeof(std::atomic<dp::sequence_t>[kBlockCount]);
@@ -296,11 +321,15 @@ class Logger {
       // many blocks needed for at least one log line.
       auto next_range = dp::sequence_range(next_sequence, desired_count);
 
-      claim_strategy_.wait_until_published(next_range.last(), last_sequence);
+      const dp::sequence_t published = claim_strategy_.wait_until_published(
+          next_range.last(), last_sequence);
+
+      const size_t available_count = std::min(
+          static_cast<size_t>(dp::difference(published, next_sequence) + 1),
+          kMaxBatchBlockCount);
+      auto available_range = dp::sequence_range(next_sequence, available_count);
 
       size_t read_count = 0;
-      auto available_range = next_range;
-      auto available_count = available_range.size();
 
       rb.set_write_offset(BlockOffset(available_range.end()));
 
@@ -453,6 +482,14 @@ void InitializeLogging(const std::string_view app_name) {
     auto file_name = fmt::format("{}.log", app_name);
     auto file_path = xe::filesystem::GetExecutableFolder() / file_name;
     log_file = xe::filesystem::OpenFile(file_path, "wt");
+
+    if (!log_file) {
+      auto user_folder = xe::filesystem::GetUserFolder() / "Xenia";
+
+      if (!xe::filesystem::CreateFolder(user_folder)) {
+        log_file = xe::filesystem::OpenFile(user_folder / file_name, "wt");
+      }
+    }
   } else {
     xe::filesystem::CreateParentFolder(cvars::log_file);
     log_file = xe::filesystem::OpenFile(cvars::log_file, "wt");
@@ -530,12 +567,32 @@ void logging::AppendLogLine(LogLevel log_level, const char prefix_char,
                       str.data(), str.size());
 }
 
+static std::mutex fatal_error_handler_mutex_;
+static FatalErrorHandler fatal_error_handler_;
+
+void SetFatalErrorHandler(FatalErrorHandler handler) {
+  std::lock_guard<std::mutex> lock(fatal_error_handler_mutex_);
+  fatal_error_handler_ = std::move(handler);
+}
+
 void FatalError(const std::string_view str) {
   logging::AppendLogLine(LogLevel::Error, 'x', str);
 
-  if (!xe::has_console_attached()) {
-    ShowSimpleMessageBox(SimpleMessageBoxType::Error, str);
+  FatalErrorHandler handler;
+
+  {
+    std::lock_guard<std::mutex> lock(fatal_error_handler_mutex_);
+    handler = fatal_error_handler_;
   }
+
+  // On its own thread, as the failing one may be short of host stack
+  std::thread message_thread([str, &handler] {
+    if (!handler || !handler(str)) {
+      ShowSimpleMessageBox(SimpleMessageBoxType::Error, str);
+    }
+  });
+
+  message_thread.join();
 
   ShutdownLogging();
 
@@ -543,7 +600,8 @@ void FatalError(const std::string_view str) {
   // Throw an error that can be reported to the developers via the store.
   std::abort();
 #else
-  std::exit(EXIT_FAILURE);
+  // Skips static destructors, which would race the still running threads
+  std::quick_exit(EXIT_FAILURE);
 #endif  // XE_PLATFORM_ANDROID
 }
 

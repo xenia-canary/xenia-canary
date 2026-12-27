@@ -285,10 +285,13 @@ struct HostDepthPolygonOffset {
 // bias is applied via host fixed function polygon offset, like static decals in
 // UE3 and Halo engine titles. Host space offsets are computed so that the depth
 // bias is applied via shader depth output instead.
+// host_constant_offset_inexact: the host constant bias unit differs from the
+// guest one, so any constant offset goes to the shader.
 bool GetHostDepthPolygonOffsetIfNeeded(
     const RegisterFile& regs, bool primitive_polygonal,
     reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask, HostDepthPolygonOffset& polygon_offset_out);
+    uint32_t normalized_color_mask, bool host_constant_offset_inexact,
+    HostDepthPolygonOffset& polygon_offset_out);
 
 // For hosts not supporting separate front and back polygon offsets, returns the
 // polygon offset for the face which likely needs the offset the most (and that

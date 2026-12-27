@@ -1616,6 +1616,9 @@ void SpirvShaderTranslator::CompleteFragmentShader_DSV_DepthTo24Bit() {
 
   if (!is_float24) {
     if (!shader_writes_depth) {
+      depth_value = builder_->createTriBuiltinCall(
+          type_float_, ext_inst_glsl_std_450_, GLSLstd450NClamp, depth_value,
+          const_float_0_, const_float_1_);
       builder_->createStore(depth_value, output_fragment_depth_);
       return;
     }

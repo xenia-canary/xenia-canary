@@ -20,7 +20,7 @@ XSymbolicLink::XSymbolicLink(KernelState* kernel_state)
 
 XSymbolicLink::XSymbolicLink() : XObject(kObjectType), path_(), target_() {}
 
-XSymbolicLink::~XSymbolicLink() {}
+XSymbolicLink::~XSymbolicLink() = default;
 
 void XSymbolicLink::Initialize(const std::string_view path,
                                const std::string_view target) {

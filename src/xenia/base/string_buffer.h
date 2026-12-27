@@ -35,8 +35,9 @@ class StringBuffer {
 
   template <typename... Args>
   void AppendFormat(const char* format, const Args&... args) {
-    auto s = fmt::format(fmt::runtime(format), args...);
-    Append(std::string_view(s));
+    fmt::memory_buffer buffer;
+    fmt::format_to(fmt::appender(buffer), fmt::runtime(format), args...);
+    AppendBytes(reinterpret_cast<const uint8_t*>(buffer.data()), buffer.size());
   }
 
   void AppendVarargs(const char* format, va_list args);

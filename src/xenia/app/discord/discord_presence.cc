@@ -38,7 +38,7 @@ void DiscordPresence::NotPlaying() {
   discordPresence.details = "Standby";
   discordPresence.largeImageKey = "app";
   discordPresence.largeImageText = "Xenia Canary - Experimental Testing branch";
-  discordPresence.startTimestamp = time(0);
+  discordPresence.startTimestamp = time(nullptr);
   discordPresence.instance = 1;
   Discord_UpdatePresence(&discordPresence);
 }
@@ -53,7 +53,7 @@ void DiscordPresence::PlayingTitle(const std::string_view game_title) {
   // discordPresence.largeImageKey = "state_ingame";
   discordPresence.largeImageKey = "app";
   discordPresence.largeImageText = "Xenia Canary - Experimental Testing branch";
-  discordPresence.startTimestamp = time(0);
+  discordPresence.startTimestamp = time(nullptr);
   discordPresence.instance = 1;
   Discord_UpdatePresence(&discordPresence);
 }

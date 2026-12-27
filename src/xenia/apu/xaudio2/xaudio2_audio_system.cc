@@ -24,7 +24,7 @@ std::unique_ptr<AudioSystem> XAudio2AudioSystem::Create(
 XAudio2AudioSystem::XAudio2AudioSystem(cpu::Processor* processor)
     : AudioSystem(processor) {}
 
-XAudio2AudioSystem::~XAudio2AudioSystem() {}
+XAudio2AudioSystem::~XAudio2AudioSystem() = default;
 
 void XAudio2AudioSystem::Initialize() { AudioSystem::Initialize(); }
 

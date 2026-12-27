@@ -25,7 +25,7 @@ namespace hir {
 Value::Use* Value::AddUse(Arena* arena, Instr* instr) {
   Use* use = HIRBuilder::GetCurrent()->AllocateUse();
   use->instr = instr;
-  use->prev = NULL;
+  use->prev = nullptr;
   use->next = use_head;
   if (use_head) {
     use_head->prev = use;

@@ -17,9 +17,9 @@ namespace xe {
 namespace gpu {
 namespace vulkan {
 
-VulkanGraphicsSystem::VulkanGraphicsSystem() {}
+VulkanGraphicsSystem::VulkanGraphicsSystem() = default;
 
-VulkanGraphicsSystem::~VulkanGraphicsSystem() {}
+VulkanGraphicsSystem::~VulkanGraphicsSystem() = default;
 
 std::string VulkanGraphicsSystem::name() const {
   auto vulkan_command_processor =

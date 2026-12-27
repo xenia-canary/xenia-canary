@@ -333,7 +333,7 @@ void TraceViewer::DrawPacketDisassemblerUI() {
         auto cmd = reinterpret_cast<const PacketEndCommand*>(trace_ptr);
         trace_ptr += sizeof(*cmd);
         if (pending_packet) {
-          PacketInfo packet_info = {0};
+          PacketInfo packet_info = {nullptr};
           if (PacketDisassembler::DisasmPacket(
                   reinterpret_cast<const uint8_t*>(pending_packet) +
                       sizeof(PacketStartCommand),
@@ -342,7 +342,7 @@ void TraceViewer::DrawPacketDisassemblerUI() {
               ImGui::PushStyleColor(ImGuiCol_Text, kColorIgnored);
             }
             ImGui::BulletText("%s", packet_info.type_info->name);
-            ImGui::TreePush((const char*)0);
+            ImGui::TreePush((const char*)nullptr);
             for (auto action : packet_info.actions) {
               switch (action.type) {
                 case PacketAction::Type::kRegisterWrite: {
@@ -1218,7 +1218,7 @@ void TraceViewer::DrawStateUI() {
   ImGui::Columns(2);
   ImGui::BulletText("Viewport State:");
   if (true) {
-    ImGui::TreePush((const void*)0);
+    ImGui::TreePush((const void*)nullptr);
     uint32_t pa_su_sc_mode_cntl = regs[XE_GPU_REG_PA_SU_SC_MODE_CNTL];
     if ((pa_su_sc_mode_cntl >> 16) & 1) {
       uint32_t window_offset = regs[XE_GPU_REG_PA_SC_WINDOW_OFFSET];
@@ -1305,7 +1305,7 @@ void TraceViewer::DrawStateUI() {
   ImGui::NextColumn();
   ImGui::BulletText("Rasterizer State:");
   if (true) {
-    ImGui::TreePush((const void*)0);
+    ImGui::TreePush((const void*)nullptr);
     uint32_t pa_su_sc_mode_cntl = regs[XE_GPU_REG_PA_SU_SC_MODE_CNTL];
     uint32_t pa_sc_screen_scissor_tl = regs[XE_GPU_REG_PA_SC_SCREEN_SCISSOR_TL];
     uint32_t pa_sc_screen_scissor_br = regs[XE_GPU_REG_PA_SC_SCREEN_SCISSOR_BR];

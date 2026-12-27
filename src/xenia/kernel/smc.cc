@@ -50,7 +50,7 @@ SystemManagementController::SystemManagementController()
                 &SystemManagementController::SetPowerLed);
   registerQuery(X_SMC_CMD::SET_LEDS, &SystemManagementController::SetLedState);
 };
-SystemManagementController::~SystemManagementController() {};
+SystemManagementController::~SystemManagementController() = default;
 
 void SystemManagementController::SetTrayState(X_DVD_TRAY_STATE state) {
   dvd_tray_state_ = state;

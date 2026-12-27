@@ -36,7 +36,7 @@ bool DiscImageDevice::Initialize() {
     XELOGFS("DiscImageDevice::Initialize");
   }
 
-  ParseState state = {0};
+  ParseState state = {nullptr};
   state.ptr = mmap_->data();
   state.size = mmap_->size();
   auto result = Verify(&state);

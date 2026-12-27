@@ -25,7 +25,7 @@ XeHSConstantDataOutput XePatchConstant(
   // Where v0 is the U1V0W0 vertex, v1 is the U0V1W0 vertex, and v2 is the
   // U0V0W1 vertex.
   // The hint at the order was provided in the Code Listing 15 of:
-  // http://www.uraldev.ru/files/download/21/Real-Time_Tessellation_on_GPU.pdf
+  // https://web.archive.org/web/20190303150643/http://www.uraldev.ru/files/download/21/Real-Time_Tessellation_on_GPU.pdf
   // In Direct3D 12:
   // - [0] is the factor for the U0 edge (v1->v2).
   // - [1] is the factor for the V0 edge (v2->v0),

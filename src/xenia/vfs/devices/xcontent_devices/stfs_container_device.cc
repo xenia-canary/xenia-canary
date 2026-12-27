@@ -32,7 +32,7 @@ StfsContainerDevice::StfsContainerDevice(const std::string_view mount_path,
                    ((kBlocksPerHashLevel[0] + 1) * blocks_per_hash_table_);
 }
 
-StfsContainerDevice::~StfsContainerDevice() {}
+StfsContainerDevice::~StfsContainerDevice() = default;
 
 XContentContainerDevice::Result StfsContainerDevice::LoadHostFiles(
     [[maybe_unused]] const size_t data_file_count) {

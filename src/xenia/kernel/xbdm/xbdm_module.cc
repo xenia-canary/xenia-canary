@@ -61,7 +61,7 @@ void XbdmModule::RegisterExportTable(xe::cpu::ExportResolver* export_resolver) {
   export_resolver->RegisterTable("xbdm.xex", &xbdm_exports);
 }
 
-XbdmModule::~XbdmModule() {}
+XbdmModule::~XbdmModule() = default;
 
 }  // namespace xbdm
 }  // namespace kernel

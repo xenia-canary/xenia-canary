@@ -7,10 +7,15 @@
  ******************************************************************************
  */
 
+#include <algorithm>
+
+#include <X11/X.h>
 #include <X11/Xlib-xcb.h>
 #include <gdk/gdkx.h>
+#include <glib.h>
 #include <xcb/xcb.h>
 
+#include "glib-object.h"
 #include "xenia/base/assert.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/platform_linux.h"
@@ -18,8 +23,59 @@
 #include "xenia/ui/virtual_key.h"
 #include "xenia/ui/window_gtk.h"
 
+#include "embedded_icon.h"
+
 namespace xe {
 namespace ui {
+
+static GdkPixbuf* LoadPixbuf(const void* buffer, size_t size) {
+  GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+  bool written = gdk_pixbuf_loader_write(
+      loader, static_cast<const guchar*>(buffer), size, nullptr);
+
+  // The loader must be closed even after a failed write.
+  bool closed = gdk_pixbuf_loader_close(loader, nullptr);
+  GdkPixbuf* pixbuf = nullptr;
+
+  if (written && closed) {
+    pixbuf = gdk_pixbuf_loader_get_pixbuf(loader);
+
+    if (pixbuf) {
+      g_object_ref(pixbuf);
+    }
+  }
+
+  g_object_unref(loader);
+  return pixbuf;
+}
+
+static void SetDefaultIconsOnce() {
+  static bool attempted = false;
+
+  if (attempted) {
+    return;
+  }
+
+  attempted = true;
+  GList* icons = nullptr;
+
+  for (size_t i = 0; i < embedded_icon::kAllCount; ++i) {
+    const embedded_icon::Asset& asset = embedded_icon::kAll[i];
+    GdkPixbuf* icon = LoadPixbuf(asset.data, asset.size);
+
+    if (icon) {
+      icons = g_list_append(icons, icon);
+    }
+  }
+
+  if (!icons) {
+    XELOGW("Failed to decode the default window icons");
+    return;
+  }
+
+  gtk_window_set_default_icon_list(icons);
+  g_list_free_full(icons, g_object_unref);
+}
 
 std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
                                        const std::string_view title,
@@ -39,6 +95,7 @@ GTKWindow::GTKWindow(WindowedAppContext& app_context,
 GTKWindow::~GTKWindow() {
   *alive_ = false;
   EnterDestructor();
+  CursorAutoHideTimeoutDequeue();
   if (window_) {
     // Set window_ to null to ignore events from now on since this ui::GTKWindow
     // is entering an indeterminate state.
@@ -49,12 +106,28 @@ GTKWindow::~GTKWindow() {
     box_ = nullptr;
     gtk_widget_destroy(window);
   }
+
+  if (icon_) {
+    g_object_unref(icon_);
+    icon_ = nullptr;
+  }
+
+  if (cursor_hide_source_id_) {
+    g_source_remove(cursor_hide_source_id_);
+    cursor_hide_source_id_ = 0;
+  }
 }
 
 bool GTKWindow::OpenImpl() {
+  SetDefaultIconsOnce();
+
   window_ = gtk_window_new(GTK_WINDOW_TOPLEVEL);
 
   gtk_window_set_title(GTK_WINDOW(window_), GetTitle().c_str());
+
+  if (icon_) {
+    gtk_window_set_icon(GTK_WINDOW(window_), icon_);
+  }
 
   // Create the vertical box container for the main menu and the drawing area.
   box_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -83,6 +156,7 @@ bool GTKWindow::OpenImpl() {
   // Attach the event handlers.
   // Keyboard events are processed by the window, mouse events are processed
   // within, and by, the drawing (client) area.
+
   gtk_widget_set_events(window_, GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK |
                                      GDK_FOCUS_CHANGE_MASK);
   gtk_widget_set_events(drawing_area_,
@@ -96,6 +170,12 @@ bool GTKWindow::OpenImpl() {
                    G_CALLBACK(DrawingAreaEventHandlerThunk),
                    reinterpret_cast<gpointer>(this));
   g_signal_connect(G_OBJECT(drawing_area_), "draw", G_CALLBACK(DrawHandler),
+                   reinterpret_cast<gpointer>(this));
+
+  gtk_drag_dest_set(window_, GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
+  gtk_drag_dest_add_uri_targets(window_);
+  g_signal_connect(G_OBJECT(window_), "drag-data-received",
+                   G_CALLBACK(DragDataReceivedHandler),
                    reinterpret_cast<gpointer>(this));
 
   // Finally show all the widgets in the window, including the main menu.
@@ -119,10 +199,9 @@ bool GTKWindow::OpenImpl() {
   {
     WindowDestructionReceiver destruction_receiver(this);
 
-    // TODO(Triang3l): Report the desired client area size.
-
     GtkAllocation drawing_area_allocation;
     gtk_widget_get_allocation(drawing_area_, &drawing_area_allocation);
+    ReportDesiredLogicalSize(drawing_area_allocation);
     OnActualSizeUpdate(uint32_t(drawing_area_allocation.width),
                        uint32_t(drawing_area_allocation.height),
                        WindowResizeAction::kManual, destruction_receiver);
@@ -136,6 +215,18 @@ bool GTKWindow::OpenImpl() {
         return true;
       }
     }
+  }
+
+  // Apply the cursor visibility that may have been set before opening.
+  switch (GetCursorVisibility()) {
+    case CursorVisibility::kAutoHidden:
+      CursorAutoHideTimeoutDequeueRequeue();
+      break;
+    case CursorVisibility::kHidden:
+      CursorIconSetBlank();
+      break;
+    default:
+      break;
   }
 
   return true;
@@ -234,6 +325,33 @@ void GTKWindow::ApplyNewTitle() {
   gtk_window_set_title(GTK_WINDOW(window_), GetTitle().c_str());
 }
 
+void GTKWindow::LoadAndApplyIcon(const void* buffer, size_t size,
+                                 bool can_apply_state_in_current_phase) {
+  GdkPixbuf* new_icon = nullptr;
+
+  if (buffer && size) {
+    new_icon = LoadPixbuf(buffer, size);
+
+    if (!new_icon) {
+      XELOGW("Failed to decode the window icon");
+      return;
+    }
+  } else if (!icon_) {
+    return;
+  }
+
+  // A null icon makes GTK go back to the default icons.
+  if (window_) {
+    gtk_window_set_icon(GTK_WINDOW(window_), new_icon);
+  }
+
+  if (icon_) {
+    g_object_unref(icon_);
+  }
+
+  icon_ = new_icon;
+}
+
 void GTKWindow::ApplyNewMainMenu(MenuItem* old_main_menu) {
   if (IsFullscreen()) {
     // The menu will be set when exiting fullscreen.
@@ -287,6 +405,29 @@ void GTKWindow::ApplyNewMainMenu(MenuItem* old_main_menu) {
   EndBatchedSizeUpdate(destruction_receiver);
   if (destruction_receiver.IsWindowDestroyedOrClosed()) {
     return;
+  }
+}
+
+void GTKWindow::ApplyNewCursorVisibility(
+    CursorVisibility old_cursor_visibility) {
+  CursorVisibility new_cursor_visibility = GetCursorVisibility();
+  if (new_cursor_visibility == old_cursor_visibility) {
+    return;
+  }
+
+  cursor_currently_auto_hidden_ = false;
+  if (new_cursor_visibility == CursorVisibility::kAutoHidden) {
+    CursorAutoHideTimeoutDequeueRequeue();
+    CursorIconSetDefault();
+    return;
+  }
+
+  CursorAutoHideTimeoutDequeue();
+
+  if (new_cursor_visibility == CursorVisibility::kHidden) {
+    CursorIconSetBlank();
+  } else {
+    CursorIconSetDefault();
   }
 }
 
@@ -365,16 +506,26 @@ void GTKWindow::HandleSizeUpdate(
     return;
   }
 
-  // TODO(Triang3l): Report the desired client area size.
-
   GtkAllocation drawing_area_allocation;
   gtk_widget_get_allocation(drawing_area_, &drawing_area_allocation);
+  ReportDesiredLogicalSize(drawing_area_allocation);
   OnActualSizeUpdate(uint32_t(drawing_area_allocation.width),
                      uint32_t(drawing_area_allocation.height),
                      WindowResizeAction::kManual, destruction_receiver);
   if (destruction_receiver.IsWindowDestroyedOrClosed()) {
     return;
   }
+}
+
+void GTKWindow::ReportDesiredLogicalSize(
+    const GtkAllocation& drawing_area_allocation) {
+  if (IsFullscreen() || gtk_window_is_maximized(GTK_WINDOW(window_))) {
+    return;
+  }
+
+  OnDesiredLogicalSizeUpdate(
+      SizeToLogical(uint32_t(std::max(drawing_area_allocation.width, 0))),
+      SizeToLogical(uint32_t(std::max(drawing_area_allocation.height, 0))));
 }
 
 void GTKWindow::BeginBatchedSizeUpdate() {
@@ -750,12 +901,18 @@ VirtualKey GTKWindow::TranslateVirtualKeyToUKLayout(guint keyval) {
 bool GTKWindow::HandleMouse(GdkEvent* event,
                             WindowDestructionReceiver& destruction_receiver) {
   MouseEvent::Button button = MouseEvent::Button::kNone;
+
   int32_t x = 0;
   int32_t y = 0;
   int32_t scroll_x = 0;
   int32_t scroll_y = 0;
   switch (event->type) {
     case GDK_MOTION_NOTIFY: {
+      CursorAutoHideTimeoutDequeueRequeue();
+      if (cursor_currently_auto_hidden_) {
+        CursorIconSetDefault();
+        cursor_currently_auto_hidden_ = false;
+      }
       auto motion_event = reinterpret_cast<const GdkEventMotion*>(event);
       x = motion_event->x;
       y = motion_event->y;
@@ -929,6 +1086,81 @@ gboolean GTKWindow::WindowEventHandlerThunk(GtkWidget* widget, GdkEvent* event,
   return window->WindowEventHandler(event);
 }
 
+void GTKWindow::CursorAutoHideTimeoutDequeue() {
+  if (cursor_hide_source_id_) {
+    g_source_remove(cursor_hide_source_id_);
+  }
+  cursor_hide_source_id_ = 0;
+}
+
+void GTKWindow::CursorAutoHideTimeoutDequeueRequeue() {
+  if (cursor_hide_source_id_) {
+    g_source_remove(cursor_hide_source_id_);
+  }
+  cursor_hide_source_id_ =
+      g_timeout_add(kDefaultCursorAutoHideMilliseconds,
+                    CursorAutoHideTimeoutHandlerThunk, this);
+}
+
+void GTKWindow::CursorAutoHideTimeoutHandler() {
+  if (!HasFocus()) {
+    cursor_currently_auto_hidden_ = false;
+    return;
+  }
+
+  if (cursor_currently_auto_hidden_) {
+    return;
+  }
+
+  CursorIconSetBlank();
+  cursor_currently_auto_hidden_ = true;
+}
+
+gboolean GTKWindow::CursorAutoHideTimeoutHandlerThunk(gpointer data) {
+  auto* window = static_cast<GTKWindow*>(data);
+  if (!window) {
+    return G_SOURCE_REMOVE;
+  }
+  window->cursor_hide_source_id_ = 0;
+  if (window->GetCursorVisibility() != CursorVisibility::kAutoHidden) {
+    if (window->cursor_currently_auto_hidden_) {
+      window->CursorIconSetDefault();
+      window->cursor_currently_auto_hidden_ = false;
+    }
+    return G_SOURCE_REMOVE;
+  }
+  window->CursorAutoHideTimeoutHandler();
+  return G_SOURCE_REMOVE;
+}
+
+void GTKWindow::CursorIconSetBlank() {
+  if (!window_) {
+    return;
+  }
+  GdkWindow* win = gtk_widget_get_window(window_);
+  if (!win) {
+    return;
+  }
+  GdkCursor* cursor =
+      gdk_cursor_new_for_display(gdk_window_get_display(win), GDK_BLANK_CURSOR);
+  gdk_window_set_cursor(win, cursor);
+  if (cursor) {
+    g_object_unref(cursor);
+  }
+}
+
+void GTKWindow::CursorIconSetDefault() {
+  if (!window_) {
+    return;
+  }
+  GdkWindow* win = gtk_widget_get_window(window_);
+  if (!win) {
+    return;
+  }
+  // Inherit the parent's cursor so the user's theme and size are kept.
+  gdk_window_set_cursor(win, nullptr);
+}
+
 gboolean GTKWindow::DrawingAreaEventHandler(GdkEvent* event) {
   switch (event->type) {
     case GDK_MOTION_NOTIFY:
@@ -973,6 +1205,47 @@ gboolean GTKWindow::DrawingAreaEventHandlerThunk(GtkWidget* widget,
     return GDK_EVENT_PROPAGATE;
   }
   return window->DrawingAreaEventHandler(event);
+}
+
+void GTKWindow::DragDataReceivedHandler(GtkWidget* widget,
+                                        GdkDragContext* context, gint x, gint y,
+                                        GtkSelectionData* data, guint info,
+                                        guint time, gpointer user_data) {
+  auto* window = static_cast<GTKWindow*>(user_data);
+
+  if (!window || widget != window->window_) {
+    gtk_drag_finish(context, false, false, time);
+    return;
+  }
+
+  // Only the first dropped file is used (other files are ignored).
+  std::filesystem::path path;
+  gchar** uris = gtk_selection_data_get_uris(data);
+
+  if (uris) {
+    if (uris[0]) {
+      gchar* filename = g_filename_from_uri(uris[0], nullptr, nullptr);
+
+      if (filename) {
+        path = filename;
+        g_free(filename);
+      }
+    }
+
+    g_strfreev(uris);
+  }
+
+  // Finish the drag before notifying the listeners, as they may destroy the
+  // window.
+  gtk_drag_finish(context, !path.empty(), false, time);
+
+  if (path.empty()) {
+    return;
+  }
+
+  FileDropEvent e(window, path);
+  WindowDestructionReceiver destruction_receiver(window);
+  window->OnFileDrop(e, destruction_receiver);
 }
 
 gboolean GTKWindow::DrawHandler(GtkWidget* widget, cairo_t* cr,

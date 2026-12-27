@@ -485,7 +485,8 @@ static bool UploadRange_DoBestScanForward(uint64_t v, uint32_t* out) {
   if (amd64::GetFeatureFlags() & amd64::kX64EmitBMI1) {
     *out = static_cast<uint32_t>(_tzcnt_u64(v));
   } else {
-    unsigned char bsfres = _BitScanForward64((unsigned long*)out, v);
+    unsigned char bsfres =
+        _BitScanForward64(reinterpret_cast<unsigned long*>(out), v);
 
     XE_MSVC_ASSUME(bsfres == 1);
   }

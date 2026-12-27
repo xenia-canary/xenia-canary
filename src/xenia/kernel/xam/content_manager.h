@@ -100,6 +100,9 @@ class ContentManager {
                        const uint32_t disc_number = -1);
   X_RESULT CloseContent(const std::string_view root_name);
   X_RESULT CloseContentByDeviceName(const std::string_view device_name);
+  // Closes every package opened for the title, including the one it was
+  // launched from. Packages mounted by the system (profiles) stay mounted.
+  void CloseTitleContent();
   X_RESULT GetContentThumbnail(const uint64_t xuid,
                                const XCONTENT_DATA_INTERNAL& data,
                                std::vector<uint8_t>& buffer);
@@ -129,6 +132,8 @@ class ContentManager {
   ContentPackage* MountPackage(const std::string_view root_name,
                                std::unique_ptr<ContentPackage> package,
                                const std::string_view root_path = "");
+  // Keeps the package mounted when the title exits.
+  ContentPackage* MarkSystemPackage(ContentPackage* package);
 
   std::filesystem::path ResolvePackageRoot(
       const uint64_t xuid, const uint32_t title_id,
@@ -136,7 +141,8 @@ class ContentManager {
   std::filesystem::path ResolvePackagePath(const uint64_t xuid,
                                            const XCONTENT_DATA_INTERNAL& data);
   void MountHddPackageRoot(const std::string& mount_path,
-                           const std::filesystem::path& package_root);
+                           const std::filesystem::path& package_root,
+                           const std::string_view file_name);
   std::unordered_set<uint32_t> FindPublisherTitleIds(
       const uint64_t xuid,
       uint32_t base_title_id = kCurrentlyRunningTitleId) const;
@@ -152,6 +158,8 @@ class ContentManager {
   xe::global_critical_region global_critical_region_;
   std::unordered_map<std::string, std::unique_ptr<ContentPackage>>
       mounted_packages_;
+  // Device paths of packages mounted by the system rather than a title.
+  std::unordered_set<std::string> system_packages_;
 };
 
 }  // namespace xam

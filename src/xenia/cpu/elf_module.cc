@@ -61,7 +61,7 @@ bool ElfModule::Load(const std::string_view name, const std::string_view path,
   path_ = path;
 
   uint8_t* pelf = (uint8_t*)elf_addr;
-  elf32_ehdr* hdr = (elf32_ehdr*)(pelf + 0x0);
+  elf32_ehdr* hdr = reinterpret_cast<elf32_ehdr*>(pelf + 0x0);
   if (hdr->e_ident[0] != 0x7F || hdr->e_ident[1] != 'E' ||
       hdr->e_ident[2] != 'L' || hdr->e_ident[3] != 'F') {
     // Not an ELF file!
@@ -104,7 +104,7 @@ bool ElfModule::Load(const std::string_view name, const std::string_view path,
   std::memcpy(elf_header_mem_.data(), hdr, hdr->e_ehsize);
 
   assert_true(hdr->e_phentsize == sizeof(elf32_phdr));
-  elf32_phdr* phdr = (elf32_phdr*)(pelf + hdr->e_phoff);
+  elf32_phdr* phdr = reinterpret_cast<elf32_phdr*>(pelf + hdr->e_phoff);
   for (uint32_t i = 0; i < hdr->e_phnum; i++) {
     if (phdr[i].p_type == 1 /* PT_LOAD */ ||
         phdr[i].p_type == 2 /* PT_DYNAMIC */) {

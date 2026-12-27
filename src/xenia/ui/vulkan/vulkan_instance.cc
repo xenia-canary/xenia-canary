@@ -55,7 +55,7 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(
 #else
   const char* const loader_library_name = "libvulkan.so.1";
 #endif
-  // http://developer.download.nvidia.com/mobile/shield/assets/Vulkan/UsingtheVulkanAPI.pdf
+  // https://developer.download.nvidia.com/mobile/shield/assets/Vulkan/UsingtheVulkanAPI.pdf
   vulkan_instance->loader_ = dlopen(loader_library_name, RTLD_NOW | RTLD_LOCAL);
   if (!vulkan_instance->loader_) {
     XELOGE("Failed to load {}", loader_library_name);
@@ -88,16 +88,19 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(
   // Load global functions.
 
   functions_loaded &=
-      (ifn.vkCreateInstance = PFN_vkCreateInstance(
+      (ifn.vkCreateInstance = reinterpret_cast<PFN_vkCreateInstance>(
            ifn.vkGetInstanceProcAddr(nullptr, "vkCreateInstance"))) != nullptr;
   functions_loaded &=
       (ifn.vkEnumerateInstanceExtensionProperties =
-           PFN_vkEnumerateInstanceExtensionProperties(ifn.vkGetInstanceProcAddr(
-               nullptr, "vkEnumerateInstanceExtensionProperties"))) != nullptr;
+           reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
+               ifn.vkGetInstanceProcAddr(
+                   nullptr, "vkEnumerateInstanceExtensionProperties"))) !=
+      nullptr;
   functions_loaded &=
       (ifn.vkEnumerateInstanceLayerProperties =
-           PFN_vkEnumerateInstanceLayerProperties(ifn.vkGetInstanceProcAddr(
-               nullptr, "vkEnumerateInstanceLayerProperties"))) != nullptr;
+           reinterpret_cast<PFN_vkEnumerateInstanceLayerProperties>(
+               ifn.vkGetInstanceProcAddr(
+                   nullptr, "vkEnumerateInstanceLayerProperties"))) != nullptr;
   if (!functions_loaded) {
     XELOGE(
         "Failed to get Vulkan global function pointers via "
@@ -105,8 +108,9 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(
     return nullptr;
   }
   // Available since Vulkan 1.1. If this is nullptr, it's a Vulkan 1.0 instance.
-  ifn.vkEnumerateInstanceVersion = PFN_vkEnumerateInstanceVersion(
-      ifn.vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion"));
+  ifn.vkEnumerateInstanceVersion =
+      reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+          ifn.vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion"));
 
   // Get the API version.
 

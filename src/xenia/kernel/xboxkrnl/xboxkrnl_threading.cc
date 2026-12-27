@@ -881,7 +881,7 @@ dword_result_t NtReleaseMutant_entry(dword_t mutant_handle,
   auto mutant =
       kernel_state()->object_table()->LookupObject<XMutant>(mutant_handle);
   if (mutant) {
-    mutant->ReleaseMutant(priority_increment, abandon, wait);
+    result = mutant->ReleaseMutant(priority_increment, abandon, wait);
   } else {
     result = X_STATUS_INVALID_HANDLE;
   }
@@ -1679,7 +1679,8 @@ void ExAcquireReadWriteLockExclusive_entry(pointer_t<X_ERWLOCK> lock_ptr,
   lock_ptr->writers_waiting_count++;
 
   xeKeKfReleaseSpinLock(ppc_context, &lock_ptr->spin_lock, old_irql);
-  xeKeWaitForSingleObject(&lock_ptr->writer_event, 7, 0, 0, nullptr);
+  xeKeWaitForSingleObject(&lock_ptr->writer_event, 7,
+                          X_KPROCESSOR_MODE::KernelMode, 0, nullptr);
 }
 DECLARE_XBOXKRNL_EXPORT2(ExAcquireReadWriteLockExclusive, kThreading,
                          kImplemented, kBlocking);
@@ -1717,7 +1718,8 @@ void ExAcquireReadWriteLockShared_entry(pointer_t<X_ERWLOCK> lock_ptr,
   lock_ptr->readers_waiting_count++;
 
   xeKeKfReleaseSpinLock(ppc_context, &lock_ptr->spin_lock, old_irql);
-  xeKeWaitForSingleObject(&lock_ptr->reader_semaphore, 7, 0, 0, nullptr);
+  xeKeWaitForSingleObject(&lock_ptr->reader_semaphore, 7,
+                          X_KPROCESSOR_MODE::KernelMode, 0, nullptr);
 }
 DECLARE_XBOXKRNL_EXPORT2(ExAcquireReadWriteLockShared, kThreading, kImplemented,
                          kBlocking);
@@ -1796,7 +1798,8 @@ pointer_result_t InterlockedPushEntrySList_entry(
     entry->next = old_hdr.next.next;
     new_hdr.next.next = entry.guest_address();
   } while (
-      !xe::atomic_cas(*(uint64_t*)(&old_hdr), *(uint64_t*)(&new_hdr),
+      !xe::atomic_cas(*reinterpret_cast<uint64_t*>(&old_hdr),
+                      *reinterpret_cast<uint64_t*>(&new_hdr),
                       reinterpret_cast<uint64_t*>(plist_ptr.host_address())));
 
   return old_head;
@@ -1824,7 +1827,8 @@ pointer_result_t InterlockedPopEntrySList_entry(
     new_hdr.next.next = next->next;
     new_hdr.sequence = old_hdr.sequence;
   } while (
-      !xe::atomic_cas(*(uint64_t*)(&old_hdr), *(uint64_t*)(&new_hdr),
+      !xe::atomic_cas(*reinterpret_cast<uint64_t*>(&old_hdr),
+                      *reinterpret_cast<uint64_t*>(&new_hdr),
                       reinterpret_cast<uint64_t*>(plist_ptr.host_address())));
 
   return popped;
@@ -1846,7 +1850,8 @@ pointer_result_t InterlockedFlushSList_entry(
     new_hdr.depth = 0;
     new_hdr.sequence = 0;
   } while (
-      !xe::atomic_cas(*(uint64_t*)(&old_hdr), *(uint64_t*)(&new_hdr),
+      !xe::atomic_cas(*reinterpret_cast<uint64_t*>(&old_hdr),
+                      *reinterpret_cast<uint64_t*>(&new_hdr),
                       reinterpret_cast<uint64_t*>(plist_ptr.host_address())));
 
   return first;

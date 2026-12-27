@@ -26,7 +26,7 @@ using xe::cpu::hir::Value;
 
 SimplificationPass::SimplificationPass() : ConditionalGroupSubpass() {}
 
-SimplificationPass::~SimplificationPass() {}
+SimplificationPass::~SimplificationPass() = default;
 
 bool SimplificationPass::Run(HIRBuilder* builder, bool& result) {
   result = false;

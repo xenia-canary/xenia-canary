@@ -41,7 +41,7 @@ using xe::cpu::hir::Value;
 
 ContextPromotionPass::ContextPromotionPass() : CompilerPass() {}
 
-ContextPromotionPass::~ContextPromotionPass() {}
+ContextPromotionPass::~ContextPromotionPass() = default;
 
 bool ContextPromotionPass::Initialize(Compiler* compiler) {
   if (!CompilerPass::Initialize(compiler)) {

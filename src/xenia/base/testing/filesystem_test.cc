@@ -7,8 +7,10 @@
  ******************************************************************************
  */
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -68,6 +70,35 @@ const FileInfo* Find(const std::vector<FileInfo>& infos,
   return nullptr;
 }
 
+#if XE_PLATFORM_LINUX
+class ScopedEnv {
+ public:
+  ScopedEnv(const char* name, const char* value) : name_(name) {
+    if (const char* old_value = std::getenv(name)) {
+      old_value_ = old_value;
+    }
+
+    if (value) {
+      setenv(name, value, 1);
+    } else {
+      unsetenv(name);
+    }
+  }
+
+  ~ScopedEnv() {
+    if (old_value_) {
+      setenv(name_, old_value_->c_str(), 1);
+    } else {
+      unsetenv(name_);
+    }
+  }
+
+ private:
+  const char* name_;
+  std::optional<std::string> old_value_;
+};
+#endif  // XE_PLATFORM_LINUX
+
 }  // namespace
 
 TEST_CASE("List Files", "[filesystem]") {
@@ -124,5 +155,51 @@ TEST_CASE("List Files", "[filesystem]") {
   }
 #endif  // !XE_PLATFORM_WIN32
 }
+
+#if XE_PLATFORM_LINUX
+TEST_CASE("Executable folder of an AppImage", "[filesystem]") {
+  const auto executable_folder =
+      xe::filesystem::GetExecutablePath().parent_path();
+  const auto appdir = executable_folder.parent_path();
+
+  SECTION("not an AppImage gives the executable folder") {
+    ScopedEnv appdir_env("APPDIR", nullptr);
+    ScopedEnv appimage_env("APPIMAGE", nullptr);
+    REQUIRE(xe::filesystem::GetExecutableFolder() == executable_folder);
+  }
+
+  SECTION("a mounted AppImage gives the folder of the .AppImage") {
+    ScopedEnv appdir_env("APPDIR", appdir.c_str());
+    ScopedEnv appimage_env("APPIMAGE",
+                           "/home/user/games/xenia_canary.AppImage");
+    REQUIRE(xe::filesystem::GetExecutableFolder() == "/home/user/games");
+  }
+
+  SECTION("an extracted AppImage gives squashfs-root") {
+    ScopedEnv appdir_env("APPDIR", appdir.c_str());
+    ScopedEnv appimage_env("APPIMAGE", nullptr);
+    REQUIRE(xe::filesystem::GetExecutableFolder() == appdir);
+  }
+
+  SECTION("a trailing slash on APPDIR is ignored") {
+    const std::string appdir_slash = appdir.string() + "/";
+    ScopedEnv appdir_env("APPDIR", appdir_slash.c_str());
+    ScopedEnv appimage_env("APPIMAGE", nullptr);
+    REQUIRE(xe::filesystem::GetExecutableFolder() == appdir);
+  }
+
+  SECTION("variables inherited from another AppImage are ignored") {
+    ScopedEnv appdir_env("APPDIR", "/tmp/.mount_SomeOtherApp");
+    ScopedEnv appimage_env("APPIMAGE", "/home/user/other.AppImage");
+    REQUIRE(xe::filesystem::GetExecutableFolder() == executable_folder);
+  }
+
+  SECTION("a relative APPDIR is ignored") {
+    ScopedEnv appdir_env("APPDIR", "squashfs-root");
+    ScopedEnv appimage_env("APPIMAGE", nullptr);
+    REQUIRE(xe::filesystem::GetExecutableFolder() == executable_folder);
+  }
+}
+#endif  // XE_PLATFORM_LINUX
 
 }  // namespace xe::base::test

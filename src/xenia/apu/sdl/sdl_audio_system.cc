@@ -23,7 +23,7 @@ std::unique_ptr<AudioSystem> SDLAudioSystem::Create(cpu::Processor* processor) {
 SDLAudioSystem::SDLAudioSystem(cpu::Processor* processor)
     : AudioSystem(processor) {}
 
-SDLAudioSystem::~SDLAudioSystem() {}
+SDLAudioSystem::~SDLAudioSystem() = default;
 
 void SDLAudioSystem::Initialize() { AudioSystem::Initialize(); }
 

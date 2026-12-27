@@ -9,6 +9,7 @@
 
 #include "xenia/memory.h"
 
+#include <algorithm>
 #include <cstring>
 #include <random>
 
@@ -191,7 +192,7 @@ bool Memory::Initialize() {
 
   // Attempt to create our views. This may fail at the first address
   // we pick, so try a few times.
-  mapping_base_ = 0;
+  mapping_base_ = nullptr;
   for (size_t n = 32; n < 64; n++) {
     auto mapping_base = reinterpret_cast<uint8_t*>(1ull << n);
     if (!MapViews(mapping_base)) {
@@ -722,6 +723,14 @@ void Memory::EnablePhysicalMemoryAccessCallbacks(
                                          enable_data_providers);
 }
 
+void Memory::UnwatchPhysicalMemoryReads(uint32_t physical_address,
+                                        uint32_t length) {
+  heaps_.vA0000000.UnwatchReadPhysicalRange(physical_address, length);
+  heaps_.vC0000000.UnwatchReadPhysicalRange(physical_address, length);
+  heaps_.vE0000000.UnwatchReadPhysicalRange(physical_address, length);
+  heaps_.v7F000000.UnwatchReadPhysicalRange(physical_address, length);
+}
+
 uint32_t Memory::SystemHeapAlloc(uint32_t size, uint32_t alignment,
                                  uint32_t system_heap_flags) {
   // TODO(benvanik): lightweight pool.
@@ -744,6 +753,87 @@ void Memory::SystemHeapFree(uint32_t address, uint32_t* out_region_size) {
   // TODO(benvanik): lightweight pool.
   auto heap = LookupHeap(address);
   heap->Release(address, out_region_size);
+}
+
+std::array<BaseHeap*, 6> Memory::GetTitleHeaps() {
+  return {&heaps_.v00000000, &heaps_.v40000000, &heaps_.v7F000000,
+          &heaps_.vA0000000, &heaps_.vC0000000, &heaps_.vE0000000};
+}
+
+void Memory::CaptureSystemAllocations() {
+  system_allocations_.clear();
+
+  for (BaseHeap* heap : GetTitleHeaps()) {
+    for (const auto& [base_address, size] : heap->GetAllocations()) {
+      system_allocations_.insert(base_address);
+    }
+  }
+
+  system_physical_allocations_.clear();
+
+  for (const auto& [base_address, size] : heaps_.physical.GetAllocations()) {
+    system_physical_allocations_.insert(base_address);
+  }
+
+  has_system_allocations_ = true;
+}
+
+void Memory::ReleaseTitleAllocations(
+    const std::vector<uint32_t>& preserved_addresses) {
+  if (!has_system_allocations_) {
+    return;
+  }
+
+  auto contains_any = [](const std::vector<uint32_t>& addresses,
+                         uint32_t base_address, uint32_t size) {
+    return std::ranges::any_of(addresses, [base_address, size](uint32_t a) {
+      return a >= base_address && a - base_address < size;
+    });
+  };
+
+  uint32_t released_count = 0;
+  uint64_t released_size = 0;
+
+  for (BaseHeap* heap : GetTitleHeaps()) {
+    for (const auto& [base_address, size] : heap->GetAllocations()) {
+      if (system_allocations_.contains(base_address) ||
+          contains_any(preserved_addresses, base_address, size)) {
+        continue;
+      }
+
+      // The same physical memory may be mapped in several views, so only the
+      // view is released here and the physical memory below.
+      const bool released =
+          heap->heap_type() == HeapType::kGuestPhysical
+              ? static_cast<PhysicalHeap*>(heap)->ReleaseView(base_address)
+              : heap->Release(base_address);
+
+      if (released) {
+        released_count++;
+        released_size += size;
+      }
+    }
+  }
+
+  std::vector<uint32_t> preserved_physical_addresses;
+
+  for (uint32_t address : preserved_addresses) {
+    const BaseHeap* heap = LookupHeap(address);
+
+    if (heap && heap->heap_type() == HeapType::kGuestPhysical) {
+      preserved_physical_addresses.push_back(GetPhysicalAddress(address));
+    }
+  }
+
+  for (const auto& [base_address, size] : heaps_.physical.GetAllocations()) {
+    if (!system_physical_allocations_.contains(base_address) &&
+        !contains_any(preserved_physical_addresses, base_address, size)) {
+      heaps_.physical.Release(base_address);
+    }
+  }
+
+  XELOGI("Memory: Released {} title allocations ({} bytes)", released_count,
+         released_size);
 }
 
 void Memory::DumpMap() {
@@ -859,6 +949,28 @@ void BaseHeap::Dispose() {
     }
   }
   free_blocks_.clear();
+}
+
+std::vector<std::pair<uint32_t, uint32_t>> BaseHeap::GetAllocations() {
+  auto global_lock = global_critical_region_.Acquire();
+  std::vector<std::pair<uint32_t, uint32_t>> allocations;
+
+  for (uint32_t i = 0; i < uint32_t(page_table_.size()); ++i) {
+    const PageEntry& page = page_table_[i];
+
+    if (!page.state || page.base_address != i) {
+      continue;
+    }
+
+    allocations.emplace_back(heap_base_ + i * page_size_,
+                             page.region_page_count * page_size_);
+
+    if (page.region_page_count) {
+      i += page.region_page_count - 1;
+    }
+  }
+
+  return allocations;
 }
 
 void BaseHeap::DumpMap() {
@@ -1486,6 +1598,65 @@ bool BaseHeap::Release(uint32_t base_address, uint32_t* out_region_size) {
   return true;
 }
 
+bool BaseHeap::ReleasePages(uint32_t address, uint32_t size) {
+  if (!size || address < heap_base_) {
+    return false;
+  }
+
+  uint32_t start_page_number = (address - heap_base_) >> page_size_shift_;
+  uint32_t page_count = get_page_count(size, page_size_);
+  uint32_t end_page_number = start_page_number + page_count;
+
+  if (end_page_number > page_table_.size()) {
+    return false;
+  }
+
+  auto global_lock = global_critical_region_.Acquire();
+
+  auto first_entry = page_table_[start_page_number];
+
+  if (!first_entry.state) {
+    return false;
+  }
+
+  uint32_t region_start = first_entry.base_address;
+  uint32_t region_end = region_start + first_entry.region_page_count;
+
+  if (end_page_number > region_end) {
+    return false;
+  }
+
+  for (uint32_t page_number = start_page_number; page_number < end_page_number;
+       ++page_number) {
+    auto& page_entry = page_table_[page_number];
+
+    if (!page_entry.state || page_entry.base_address != region_start) {
+      return false;
+    }
+  }
+
+  for (uint32_t page_number = region_start; page_number < start_page_number;
+       ++page_number) {
+    page_table_[page_number].region_page_count =
+        start_page_number - region_start;
+  }
+
+  for (uint32_t page_number = end_page_number; page_number < region_end;
+       ++page_number) {
+    page_table_[page_number].base_address = end_page_number;
+    page_table_[page_number].region_page_count = region_end - end_page_number;
+  }
+
+  for (uint32_t page_number = start_page_number; page_number < end_page_number;
+       ++page_number) {
+    page_table_[page_number].qword = 0;
+    unreserved_page_count_++;
+  }
+
+  InsertFreeBlock(start_page_number, page_count);
+  return true;
+}
+
 bool BaseHeap::Protect(uint32_t address, uint32_t size, uint32_t protect,
                        uint32_t* old_protect) {
   if (!size) {
@@ -1637,6 +1808,112 @@ bool BaseHeap::Protect(uint32_t address, uint32_t size, uint32_t protect,
   }
 
   return true;
+}
+
+bool BaseHeap::VisitPages(
+    uint32_t start, uint32_t end,
+    const std::function<bool(uint32_t address, uint32_t state,
+                             uint32_t allocation_base)>& visit) {
+  if (start < heap_base_ || end < start ||
+      uint64_t(end) > uint64_t(heap_base_) + heap_size_) {
+    return false;
+  }
+
+  auto global_lock = global_critical_region_.Acquire();
+  const uint32_t first = (start - heap_base_) >> page_size_shift_;
+  const uint32_t last = (end - heap_base_ + page_size_ - 1) >> page_size_shift_;
+
+  for (uint32_t page_number = first;
+       page_number < last && page_number < page_table_.size(); ++page_number) {
+    auto page_entry = page_table_[page_number];
+    const uint32_t allocation_base =
+        page_entry.state
+            ? heap_base_ + (page_entry.base_address << page_size_shift_)
+            : 0;
+
+    if (!visit(heap_base_ + (page_number << page_size_shift_), page_entry.state,
+               allocation_base)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool BaseHeap::PagesHaveState(uint32_t start, uint32_t end, uint32_t state) {
+  return VisitPages(
+      start, end, [state](uint32_t, uint32_t page_state, uint32_t) {
+        return state ? (page_state & state) == state : page_state == 0;
+      });
+}
+
+void BaseHeap::ZeroPages(uint32_t address, uint32_t size, uint32_t protect) {
+  if (!size) {
+    return;
+  }
+
+  if (!(protect & kMemoryProtectWrite)) {
+    Protect(address, size, kMemoryProtectRead | kMemoryProtectWrite);
+  }
+
+  memory_->Zero(address, size);
+
+  if (!(protect & kMemoryProtectWrite)) {
+    Protect(address, size, protect);
+  }
+}
+
+PageAllocResult BaseHeap::AllocPagesAt(uint32_t* address, uint32_t* size,
+                                       uint32_t allocation_type,
+                                       uint32_t protect, bool reset,
+                                       bool zero) {
+  const uint32_t base = *address;
+  const uint32_t end = xe::round_up(base + *size, page_size_);
+
+  uint32_t start;
+
+  if (allocation_type & kMemoryAllocationReserve) {
+    start = base & ~uint32_t(64 * 1024 - 1);
+
+    if (!PagesHaveState(start, end, 0)) {
+      return PageAllocResult::kConflictingAddresses;
+    }
+  } else {
+    start = xe::round_up(base, page_size_);
+    const uint32_t needed =
+        reset ? kMemoryAllocationCommit : kMemoryAllocationReserve;
+
+    if (!PagesHaveState(start, std::max(end, start + page_size_), needed)) {
+      return PageAllocResult::kConflictingAddresses;
+    }
+  }
+
+  if (!reset && end > start) {
+    std::vector<uint32_t> new_pages;
+
+    if ((allocation_type & kMemoryAllocationCommit) && zero) {
+      VisitPages(start, end,
+                 [&new_pages](uint32_t page, uint32_t state, uint32_t) {
+                   if (!(state & kMemoryAllocationCommit)) {
+                     new_pages.push_back(page);
+                   }
+
+                   return true;
+                 });
+    }
+
+    if (!AllocFixed(start, end - start, page_size_, allocation_type, protect)) {
+      return PageAllocResult::kNoMemory;
+    }
+
+    for (uint32_t page : new_pages) {
+      ZeroPages(page, page_size_, protect);
+    }
+  }
+
+  *address = start;
+  *size = end - start;
+  return PageAllocResult::kSuccess;
 }
 
 bool BaseHeap::QueryRegionInfo(uint32_t base_address,
@@ -2025,6 +2302,20 @@ bool PhysicalHeap::Release(uint32_t base_address, uint32_t* out_region_size) {
   return BaseHeap::Release(base_address, out_region_size);
 }
 
+bool PhysicalHeap::ReleaseView(uint32_t base_address) {
+  auto global_lock = global_critical_region_.Acquire();
+
+  // Invalidate like Release, the range may be reused in another mapping.
+  uint32_t region_size;
+
+  if (QuerySize(base_address, &region_size)) {
+    TriggerCallbacks(std::move(global_lock), base_address, region_size, true,
+                     true, true, true);
+  }
+
+  return BaseHeap::Release(base_address);
+}
+
 bool PhysicalHeap::Protect(uint32_t address, uint32_t size, uint32_t protect,
                            uint32_t* old_protect) {
   auto global_lock = global_critical_region_.Acquire();
@@ -2109,6 +2400,8 @@ XE_NOINLINE void PhysicalHeap::EnableAccessCallbacksInner(
     xe::memory::PageAccess protect_access) XE_RESTRICT {
   uint8_t* protect_base = membase_ + heap_base_;
   uint32_t protect_system_page_first = UINT32_MAX;
+  [[maybe_unused]] uint32_t alias_query_end = 0;
+  [[maybe_unused]] bool alias_accessible = false;
 
   SystemPageFlagsBlock* XE_RESTRICT sys_page_flags = system_page_flags_.data();
 
@@ -2173,6 +2466,34 @@ XE_NOINLINE void PhysicalHeap::EnableAccessCallbacksInner(
           page_flags_block.notify_on_read |= page_flags_bit;
         }
       }
+    } else if constexpr (enable_data_providers) {
+      // The guest may access a resolve destination through any view, so watch
+      // it wherever the host can access it.
+      if ((page_flags_block.notify_on_read & page_flags_bit) == 0) {
+        if (i >= alias_query_end) {
+          size_t alias_length = system_page_size_;
+          xe::memory::PageAccess alias_access;
+
+          if (xe::memory::QueryProtect(
+                  protect_base + (size_t(i) << system_page_shift_),
+                  alias_length, alias_access)) {
+            alias_query_end =
+                i + std::max(uint32_t(alias_length >> system_page_shift_),
+                             uint32_t(1));
+            alias_accessible =
+                alias_access == xe::memory::PageAccess::kReadWrite;
+          } else {
+            alias_query_end = i + 1;
+            alias_accessible = false;
+          }
+        }
+
+        if (alias_accessible) {
+          protect_system_page = true;
+          page_flags_block.notify_on_read |= page_flags_bit;
+          page_flags_block.read_watch_alias |= page_flags_bit;
+        }
+      }
     }
     if (protect_system_page) {
       if (protect_system_page_first == UINT32_MAX) {
@@ -2232,21 +2553,7 @@ bool PhysicalHeap::TriggerCallbacks(
   // proceeds. A write to such a page is handled by the write path below, which
   // also clears the read watch.
   if (!is_write) {
-    bool any_read_watched = false;
-    for (uint32_t i = block_index_first; i <= block_index_last; ++i) {
-      uint64_t block = system_page_flags_[i].notify_on_read;
-      if (i == block_index_first) {
-        block &= ~((uint64_t(1) << (system_page_first & 63)) - 1);
-      }
-      if (i == block_index_last && (system_page_last & 63) != 63) {
-        block &= (uint64_t(1) << ((system_page_last & 63) + 1)) - 1;
-      }
-      if (block) {
-        any_read_watched = true;
-        break;
-      }
-    }
-    if (!any_read_watched) {
+    if (!AnySystemPageReadWatched(system_page_first, system_page_last)) {
       // No read watch here. If the guest mapping is accessible this is a race
       // with another thread that cleared the watch, so retry. If it is
       // no-access it is a genuine access violation, so propagate. Checked via
@@ -2254,55 +2561,56 @@ bool PhysicalHeap::TriggerCallbacks(
       return SystemPageGuestAccess(system_page_first) !=
              xe::memory::PageAccess::kNoAccess;
     }
-    uint32_t physical_address_offset = GetPhysicalAddress(heap_base_);
-    uint32_t physical_address_start =
-        xe::sat_sub(system_page_first << system_page_shift_,
-                    host_address_offset()) +
-        physical_address_offset;
-    uint32_t physical_length = std::min(
-        xe::sat_sub(
-            (system_page_last << system_page_shift_) + system_page_size_,
-            host_address_offset()) +
-            physical_address_offset - physical_address_start,
-        heap_size_ - (physical_address_start - physical_address_offset));
+
+    uint32_t physical_address_start, physical_length;
+    SystemPagesToPhysicalRange(system_page_first, system_page_last,
+                               physical_address_start, physical_length);
+    // Unwatch all a callback provided so the rest doesn't fault page by page.
+    uint32_t unwatch_start = physical_address_start;
+    uint32_t unwatch_end = physical_address_start + physical_length;
+
     for (auto read_callback : memory_->physical_memory_read_callbacks_) {
-      read_callback->first(read_callback->second, physical_address_start,
-                           physical_length);
+      std::pair<uint32_t, uint32_t> provided = read_callback->first(
+          read_callback->second, physical_address_start, physical_length);
+
+      if (provided.second) {
+        unwatch_start = std::min(unwatch_start, provided.first);
+        unwatch_end =
+            std::max(unwatch_end, xe::sat_add(provided.first, provided.second));
+      }
     }
-    // Downgrade each read-watched page so the access proceeds. Keep it
-    // read-only if it also has a write watch, otherwise restore the guest
-    // protection. Then clear the read watch.
+
     if (unprotect) {
-      uint8_t* protect_base = membase_ + heap_base_;
-      for (uint32_t i = system_page_first; i <= system_page_last; ++i) {
-        uint64_t bit = uint64_t(1) << (i & 63);
-        SystemPageFlagsBlock& flags = system_page_flags_[i >> 6];
-        if (!(flags.notify_on_read & bit)) {
-          continue;
+      // Don't go too far from the access (4 MB, like for writes).
+      constexpr uint32_t kMaxUnwatchExcess = 4 * 1024 * 1024;
+      unwatch_start = std::max(
+          unwatch_start, physical_address_start & ~(kMaxUnwatchExcess - 1));
+      unwatch_end =
+          std::min(unwatch_end,
+                   xe::sat_add((physical_address_start + physical_length - 1) |
+                                   (kMaxUnwatchExcess - 1),
+                               uint32_t(1)));
+      uint32_t unwatch_page_first, unwatch_page_last;
+
+      if (PhysicalRangeToSystemPages(unwatch_start, unwatch_end - unwatch_start,
+                                     unwatch_page_first, unwatch_page_last)) {
+        UnwatchReadSystemPages(unwatch_page_first, unwatch_page_last);
+      }
+
+      UnwatchReadSystemPages(system_page_first, system_page_last);
+    } else {
+      for (uint32_t i = block_index_first; i <= block_index_last; ++i) {
+        uint64_t mask = 0;
+        if (i == block_index_first) {
+          mask |= (uint64_t(1) << (system_page_first & 63)) - 1;
         }
-        xe::memory::PageAccess guest_access = SystemPageGuestAccess(i);
-        xe::memory::PageAccess target;
-        if (guest_access == xe::memory::PageAccess::kNoAccess) {
-          target = xe::memory::PageAccess::kNoAccess;
-        } else if (flags.notify_on_invalidation & bit) {
-          target = xe::memory::PageAccess::kReadOnly;
-        } else {
-          target = guest_access;
+        if (i == block_index_last && (system_page_last & 63) != 63) {
+          mask |= ~((uint64_t(1) << ((system_page_last & 63) + 1)) - 1);
         }
-        xe::memory::Protect(protect_base + (i << system_page_shift_),
-                            system_page_size_, target);
+        system_page_flags_[i].notify_on_read &= mask;
       }
     }
-    for (uint32_t i = block_index_first; i <= block_index_last; ++i) {
-      uint64_t mask = 0;
-      if (i == block_index_first) {
-        mask |= (uint64_t(1) << (system_page_first & 63)) - 1;
-      }
-      if (i == block_index_last && (system_page_last & 63) != 63) {
-        mask |= ~((uint64_t(1) << ((system_page_last & 63) + 1)) - 1);
-      }
-      system_page_flags_[i].notify_on_read &= mask;
-    }
+
     return true;
   }
 
@@ -2397,6 +2705,24 @@ bool PhysicalHeap::TriggerCallbacks(
     block_index_last = system_page_last >> 6;
   }
 
+  // Deliver pending read-watch data first, so the write lands over it.
+  if (!memory_->physical_memory_read_callbacks_.empty() &&
+      AnySystemPageReadWatched(system_page_first, system_page_last)) {
+    uint32_t read_watch_start, read_watch_length;
+    SystemPagesToPhysicalRange(system_page_first, system_page_last,
+                               read_watch_start, read_watch_length);
+
+    for (auto read_callback : memory_->physical_memory_read_callbacks_) {
+      read_callback->first(read_callback->second, read_watch_start,
+                           read_watch_length);
+    }
+  }
+
+  if (unprotect &&
+      AnySystemPageReadWatched(system_page_first, system_page_last)) {
+    UnwatchReadSystemPages(system_page_first, system_page_last);
+  }
+
   // Unprotect ranges that need unprotection.
   if (unprotect) {
     uint8_t* protect_base = membase_ + heap_base_;
@@ -2462,6 +2788,126 @@ uint32_t PhysicalHeap::GetPhysicalAddress(uint32_t address) const {
     address += 0x1000;
   }
   return address;
+}
+
+bool PhysicalHeap::PhysicalRangeToSystemPages(
+    uint32_t physical_address, uint32_t length, uint32_t& system_page_first_out,
+    uint32_t& system_page_last_out) const {
+  uint32_t physical_address_offset = GetPhysicalAddress(heap_base_);
+
+  if (physical_address < physical_address_offset) {
+    if (physical_address_offset - physical_address >= length) {
+      return false;
+    }
+
+    length -= physical_address_offset - physical_address;
+    physical_address = physical_address_offset;
+  }
+
+  uint32_t heap_relative_address = physical_address - physical_address_offset;
+
+  if (heap_relative_address >= heap_size_) {
+    return false;
+  }
+
+  length = std::min(length, heap_size_ - heap_relative_address);
+
+  if (length == 0) {
+    return false;
+  }
+
+  system_page_first_out =
+      (heap_relative_address + host_address_offset()) >> system_page_shift_;
+  system_page_last_out =
+      std::min((heap_relative_address + length - 1 + host_address_offset()) >>
+                   system_page_shift_,
+               system_page_count_ - 1);
+  return system_page_first_out <= system_page_last_out;
+}
+
+void PhysicalHeap::SystemPagesToPhysicalRange(uint32_t system_page_first,
+                                              uint32_t system_page_last,
+                                              uint32_t& physical_address_out,
+                                              uint32_t& length_out) const {
+  uint32_t physical_address_offset = GetPhysicalAddress(heap_base_);
+  physical_address_out = xe::sat_sub(system_page_first << system_page_shift_,
+                                     host_address_offset()) +
+                         physical_address_offset;
+  length_out = std::min(
+      xe::sat_sub((system_page_last << system_page_shift_) + system_page_size_,
+                  host_address_offset()) +
+          physical_address_offset - physical_address_out,
+      heap_size_ - (physical_address_out - physical_address_offset));
+}
+
+bool PhysicalHeap::AnySystemPageReadWatched(uint32_t system_page_first,
+                                            uint32_t system_page_last) const {
+  uint32_t block_index_first = system_page_first >> 6;
+  uint32_t block_index_last = system_page_last >> 6;
+
+  for (uint32_t i = block_index_first; i <= block_index_last; ++i) {
+    uint64_t block = system_page_flags_[i].notify_on_read;
+
+    if (i == block_index_first) {
+      block &= ~((uint64_t(1) << (system_page_first & 63)) - 1);
+    }
+
+    if (i == block_index_last && (system_page_last & 63) != 63) {
+      block &= (uint64_t(1) << ((system_page_last & 63) + 1)) - 1;
+    }
+
+    if (block) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+void PhysicalHeap::UnwatchReadSystemPages(uint32_t system_page_first,
+                                          uint32_t system_page_last) {
+  // Write-watched pages stay read-only, others get the guest protection back.
+  uint8_t* protect_base = membase_ + heap_base_;
+  uint32_t run_first = UINT32_MAX;
+  xe::memory::PageAccess run_access = xe::memory::PageAccess::kNoAccess;
+
+  for (uint32_t i = system_page_first; i <= system_page_last + 1; ++i) {
+    bool read_watched = false;
+    xe::memory::PageAccess access = xe::memory::PageAccess::kNoAccess;
+
+    if (i <= system_page_last) {
+      uint64_t bit = uint64_t(1) << (i & 63);
+      SystemPageFlagsBlock& flags = system_page_flags_[i >> 6];
+
+      if (flags.notify_on_read & bit) {
+        read_watched = true;
+        flags.notify_on_read &= ~bit;
+
+        if (flags.read_watch_alias & bit) {
+          flags.read_watch_alias &= ~bit;
+          access = xe::memory::PageAccess::kReadWrite;
+        } else {
+          access = SystemPageGuestAccess(i);
+
+          if (access != xe::memory::PageAccess::kNoAccess &&
+              (flags.notify_on_invalidation & bit)) {
+            access = xe::memory::PageAccess::kReadOnly;
+          }
+        }
+      }
+    }
+
+    if (run_first != UINT32_MAX && (!read_watched || access != run_access)) {
+      xe::memory::Protect(protect_base + (run_first << system_page_shift_),
+                          (i - run_first) << system_page_shift_, run_access);
+      run_first = UINT32_MAX;
+    }
+
+    if (read_watched && run_first == UINT32_MAX) {
+      run_first = i;
+      run_access = access;
+    }
+  }
 }
 
 }  // namespace xe

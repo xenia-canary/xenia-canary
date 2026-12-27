@@ -11,7 +11,9 @@
 
 #include "xenia/kernel/xboxkrnl/xboxkrnl_rtl.h"
 
+#include "third_party/date/include/date/date.h"
 #include "xenia/base/atomic.h"
+#include "xenia/base/chrono.h"
 #include "xenia/base/pe_image.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/user_module.h"
@@ -60,7 +62,8 @@ dword_result_t RtlCompareMemoryUlong_entry(lpvoid_t source, dword_t length,
 
   for (uint32_t aligned_length = length & 0xFFFFFFFCU; aligned_length;
        num_compared_bytes += 4) {
-    if (*(uint32_t*)(host_source + num_compared_bytes) != swapped_pattern) {
+    if (*reinterpret_cast<uint32_t*>(host_source + num_compared_bytes) !=
+        swapped_pattern) {
       break;
     }
     aligned_length = aligned_length - 4;
@@ -406,7 +409,7 @@ DECLARE_XBOXKRNL_EXPORT1(RtlDowncaseUnicodeChar, kNone, kImplemented);
 // https://undocumented.ntinternals.net/UserMode/Undocumented%20Functions/Executable%20Images/RtlImageNtHeader.html
 static XIMAGE_NT_HEADERS32* ImageNtHeader(uint8_t* module) {
   if (!module) {
-    return 0;
+    return nullptr;
   }
 
   // Little-endian! no swapping!
@@ -414,14 +417,14 @@ static XIMAGE_NT_HEADERS32* ImageNtHeader(uint8_t* module) {
   auto dos_header = module;
   auto dos_magic = *reinterpret_cast<const uint16_t*>(&dos_header[0x00]);
   if (dos_magic != 0x5A4D) {  // 'MZ'
-    return 0;
+    return nullptr;
   }
   auto dos_lfanew = *reinterpret_cast<const int32_t*>(&dos_header[0x3C]);
 
   auto nt_header = &dos_header[dos_lfanew];
   auto nt_magic = *reinterpret_cast<const uint32_t*>(&nt_header[0x00]);
   if (nt_magic != 0x4550) {  // 'PE'
-    return 0;
+    return nullptr;
   }
   return reinterpret_cast<XIMAGE_NT_HEADERS32*>(nt_header);
 }
@@ -641,8 +644,8 @@ void RtlEnterCriticalSection_entry(pointer_t<X_RTL_CRITICAL_SECTION> cs) {
 
   if (CriticalSectionAddLockCount(cs, 1) != 0) {
     // Create a full waiter.
-    xeKeWaitForSingleObject(reinterpret_cast<void*>(cs.host_address()), 8, 0, 0,
-                            nullptr);
+    xeKeWaitForSingleObject(reinterpret_cast<void*>(cs.host_address()), 8,
+                            X_KPROCESSOR_MODE::KernelMode, 0, nullptr);
   }
 
   assert_true(cs->owning_thread == 0);
@@ -717,12 +720,15 @@ struct X_TIME_FIELDS {
 };
 static_assert_size(X_TIME_FIELDS, 16);
 
+// Jan 1 1601, where NT file times start.
+static constexpr date::sys_days kFiletimeEpoch{date::year{1601} /
+                                               date::January / 1};
+
 // https://docs.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-rtltimetotimefields
 void RtlTimeToTimeFields_entry(lpqword_t time_ptr,
                                pointer_t<X_TIME_FIELDS> time_fields_ptr) {
-  auto tp =
-      xe::chrono::filetime_epoch +
-      xe::chrono::hundrednanoseconds{static_cast<int64_t>(time_ptr.value())};
+  auto tp = kFiletimeEpoch + xe::chrono::hundrednanoseconds{
+                                 static_cast<int64_t>(time_ptr.value())};
   auto dp = date::floor<date::days>(tp);
   auto year_month_day = date::year_month_day{dp};
   auto weekday = date::weekday{dp};
@@ -758,8 +764,7 @@ dword_result_t RtlTimeFieldsToTime_entry(
   }
   auto dp = static_cast<date::sys_days>(year_month_day);
   auto time = std::chrono::duration_cast<xe::chrono::hundrednanoseconds>(
-      (dp - xe::chrono::filetime_epoch) +
-      std::chrono::hours{time_fields_ptr->hour} +
+      (dp - kFiletimeEpoch) + std::chrono::hours{time_fields_ptr->hour} +
       std::chrono::minutes{time_fields_ptr->minute} +
       std::chrono::seconds{time_fields_ptr->second} +
       std::chrono::milliseconds{time_fields_ptr->milliseconds});

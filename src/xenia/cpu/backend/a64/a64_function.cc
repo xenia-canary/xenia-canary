@@ -39,7 +39,7 @@ bool A64Function::CallImpl(ThreadState* thread_state, uint32_t return_address) {
     return false;
   }
   thunk(code, thread_state->context(),
-        reinterpret_cast<void*>(uintptr_t(return_address)));
+        reinterpret_cast<void*>(static_cast<uintptr_t>(return_address)));
   return true;
 }
 

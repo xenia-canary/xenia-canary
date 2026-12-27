@@ -185,8 +185,8 @@ bool MMIOHandler::TryDecodeLoadStore(const uint8_t* p,
   uint8_t rex_r = rex & 0b0100;
   // uint8_t rex_w = rex & 0b1000;
 
-  // http://www.sandpile.org/x86/opc_rm.htm
-  // http://www.sandpile.org/x86/opc_sib.htm
+  // https://www.sandpile.org/x86/opc_rm.htm
+  // https://www.sandpile.org/x86/opc_sib.htm
   uint8_t modrm = p[i++];
   uint8_t mod = (modrm & 0b11000000) >> 6;
   uint8_t reg = (modrm & 0b00111000) >> 3;

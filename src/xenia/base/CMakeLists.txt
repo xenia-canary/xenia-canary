@@ -16,6 +16,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ${PROJECT_SOURCE_DIR}/third_party/SDL3/include)
 endif()
 xe_target_defaults(xenia-base)
+xe_version_h_sources(xenia-base)
 
 if(XENIA_BUILD_TESTS)
   set(CMAKE_FOLDER "tests")

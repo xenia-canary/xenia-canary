@@ -63,8 +63,21 @@ jobs:
           $SUBMODULES=(Select-String -CaseSensitive '(?<=path = )(?!third_party\/xbyak_aarch64).+' .gitmodules).Matches.Value
           git submodule update --init --depth=1 -j $env:NUMBER_OF_PROCESSORS $SUBMODULES
 
+      # Only pushes save the cache, so pull requests reuse that of the branch
+      # they target instead of filling the repository's cache quota.
+      - name: Set up sccache
+        uses: hendrikmuhs/ccache-action@v1.2.27
+        with:
+          variant: sccache
+          key: ${{ runner.os }}-msvc
+          max-size: 2G
+          save: ${{ github.event_name == 'push' }}
+
       - name: Build Xenia
-        run: python xenia-build.py build --config=Release --target=xenia-app
+        run: >-
+          python xenia-build.py build --config=Release --target=xenia-app
+          --cmake-define CMAKE_C_COMPILER_LAUNCHER=sccache
+          --cmake-define CMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       - name: Prepare artifacts
         id: prepare_artifacts

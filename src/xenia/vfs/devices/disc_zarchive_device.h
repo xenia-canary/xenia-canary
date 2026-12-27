@@ -55,6 +55,7 @@ class DiscZarchiveDevice : public Device {
 
   std::string name_;
   std::filesystem::path host_path_;
+  uint64_t timestamp_ = 0;
   std::unique_ptr<Entry> root_entry_;
   std::unique_ptr<ZArchiveReader> reader_;
 };

@@ -216,8 +216,8 @@ int shader_compiler_main(const std::vector<std::string>& args) {
   if (cvars::shader_output_type == "dxbctext") {
     HMODULE d3d_compiler = LoadLibraryW(L"D3DCompiler_47.dll");
     if (d3d_compiler != nullptr) {
-      pD3DDisassemble d3d_disassemble =
-          pD3DDisassemble(GetProcAddress(d3d_compiler, "D3DDisassemble"));
+      pD3DDisassemble d3d_disassemble = reinterpret_cast<pD3DDisassemble>(
+          GetProcAddress(d3d_compiler, "D3DDisassemble"));
       if (d3d_disassemble != nullptr) {
         // Disassemble DXBC.
         if (SUCCEEDED(d3d_disassemble(source_data, source_data_size,

@@ -17,7 +17,7 @@ namespace xe {
 namespace kernel {
 namespace util {
 
-XLastMatchmakingQuery::XLastMatchmakingQuery() {}
+XLastMatchmakingQuery::XLastMatchmakingQuery() = default;
 XLastMatchmakingQuery::XLastMatchmakingQuery(
     const pugi::xpath_node query_node) {
   node_ = query_node;

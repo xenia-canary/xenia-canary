@@ -15,8 +15,8 @@ namespace cpu {
 
 thread_local Thread* Thread::current_thread_ = nullptr;
 
-Thread::Thread() {}
-Thread::~Thread() {}
+Thread::Thread() = default;
+Thread::~Thread() = default;
 
 bool Thread::IsInThread() { return current_thread_ != nullptr; }
 

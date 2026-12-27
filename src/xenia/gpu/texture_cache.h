@@ -576,7 +576,7 @@ class TextureCache {
   // done for unused components of operands in shaders by Microsoft's Xbox 360
   // shader compiler (.xxxx, .xyyy, .xyzz, .xyzw).
   // For DXT3A and DXT5A, RRRR swizzle is specified in:
-  // http://fileadmin.cs.lth.se/cs/Personal/Michael_Doggett/talks/unc-xenos-doggett.pdf
+  // https://fileadmin.cs.lth.se/cs/Personal/Michael_Doggett/talks/unc-xenos-doggett.pdf
   // 4D5307E6 also expects replicated components in k_8 sprites.
   // DXN is read as RG in 4D5307E6, but as RA in 415607E6.
   // TODO(Triang3l): Find out the correct contents of unused texture components.

@@ -51,7 +51,7 @@ uint64_t BitStream::Peek(size_t num_bits) {
 
   // offset -->
   // ..[junk]..| target bits |....[junk].............
-  uint64_t bits = *(uint64_t*)(buffer_ + offset_bytes);
+  uint64_t bits = *reinterpret_cast<uint64_t*>(buffer_ + offset_bytes);
 
   // We need the data in little endian.
   // TODO: Have a flag specifying endianness of data?
@@ -93,7 +93,7 @@ bool BitStream::Write(uint64_t val, size_t num_bits) {
 
   // offset ----->
   // ....[junk]...| target bits w/ junk |....[junk]......
-  uint64_t bits = *(uint64_t*)(buffer_ + offset_bytes);
+  uint64_t bits = *reinterpret_cast<uint64_t*>(buffer_ + offset_bytes);
 
   // AND with mask
   // ....[junk]...| target bits (0) |........[junk]......
@@ -104,7 +104,7 @@ bool BitStream::Write(uint64_t val, size_t num_bits) {
   bits |= val;
 
   // Store into the bitstream.
-  *(uint64_t*)(buffer_ + offset_bytes) = bits;
+  *reinterpret_cast<uint64_t*>(buffer_ + offset_bytes) = bits;
 
   // Advance the bitstream forward.
   Advance(num_bits);

@@ -10,6 +10,7 @@
 #ifndef XENIA_KERNEL_XAM_UI_SIGNIN_UI_H_
 #define XENIA_KERNEL_XAM_UI_SIGNIN_UI_H_
 
+#include "xenia/kernel/xam/ui/create_profile_ui.h"
 #include "xenia/kernel/xam/xam_ui.h"
 
 namespace xe {
@@ -43,9 +44,7 @@ class SigninUI final : public XamDialog {
   uint8_t chosen_slots_[XUserMaxUserCount] = {};
   uint64_t chosen_xuids_[XUserMaxUserCount] = {};
 
-  bool creating_profile_ = false;
-  char gamertag_[16] = "";
-  bool valid_gamertag_ = false;
+  CreateProfileUIArgs create_profile_args_;
 };
 
 }  // namespace ui

@@ -146,22 +146,23 @@ bool D3D12Provider::Initialize() {
   }
   bool libraries_loaded = true;
   libraries_loaded &=
-      (pfn_create_dxgi_factory2_ = PFNCreateDXGIFactory2(
+      (pfn_create_dxgi_factory2_ = reinterpret_cast<PFNCreateDXGIFactory2>(
            GetProcAddress(library_dxgi_, "CreateDXGIFactory2"))) != nullptr;
   libraries_loaded &=
-      (pfn_dxgi_get_debug_interface1_ = PFNDXGIGetDebugInterface1(
-           GetProcAddress(library_dxgi_, "DXGIGetDebugInterface1"))) != nullptr;
+      (pfn_dxgi_get_debug_interface1_ =
+           reinterpret_cast<PFNDXGIGetDebugInterface1>(GetProcAddress(
+               library_dxgi_, "DXGIGetDebugInterface1"))) != nullptr;
   libraries_loaded &=
-      (pfn_d3d12_get_debug_interface_ = PFN_D3D12_GET_DEBUG_INTERFACE(
-           GetProcAddress(library_d3d12_, "D3D12GetDebugInterface"))) !=
-      nullptr;
+      (pfn_d3d12_get_debug_interface_ =
+           reinterpret_cast<PFN_D3D12_GET_DEBUG_INTERFACE>(GetProcAddress(
+               library_d3d12_, "D3D12GetDebugInterface"))) != nullptr;
   libraries_loaded &=
-      (pfn_d3d12_create_device_ = PFN_D3D12_CREATE_DEVICE(
+      (pfn_d3d12_create_device_ = reinterpret_cast<PFN_D3D12_CREATE_DEVICE>(
            GetProcAddress(library_d3d12_, "D3D12CreateDevice"))) != nullptr;
   libraries_loaded &=
-      (pfn_d3d12_serialize_root_signature_ = PFN_D3D12_SERIALIZE_ROOT_SIGNATURE(
-           GetProcAddress(library_d3d12_, "D3D12SerializeRootSignature"))) !=
-      nullptr;
+      (pfn_d3d12_serialize_root_signature_ =
+           reinterpret_cast<PFN_D3D12_SERIALIZE_ROOT_SIGNATURE>(GetProcAddress(
+               library_d3d12_, "D3D12SerializeRootSignature"))) != nullptr;
   if (!libraries_loaded) {
     XELOGE("Failed to get DXGI or Direct3D 12 functions");
     return false;
@@ -171,8 +172,8 @@ bool D3D12Provider::Initialize() {
   pfn_d3d_disassemble_ = nullptr;
   library_d3dcompiler_ = LoadLibraryW(L"D3DCompiler_47.dll");
   if (library_d3dcompiler_) {
-    pfn_d3d_disassemble_ =
-        pD3DDisassemble(GetProcAddress(library_d3dcompiler_, "D3DDisassemble"));
+    pfn_d3d_disassemble_ = reinterpret_cast<pD3DDisassemble>(
+        GetProcAddress(library_d3dcompiler_, "D3DDisassemble"));
     if (pfn_d3d_disassemble_ == nullptr) {
       XELOGD(
           "Failed to get D3DDisassemble from D3DCompiler_47.dll, DXBC "
@@ -188,7 +189,7 @@ bool D3D12Provider::Initialize() {
   pfn_dxilconv_dxc_create_instance_ = nullptr;
   library_dxilconv_ = LoadLibraryW(L"dxilconv.dll");
   if (library_dxilconv_) {
-    pfn_dxilconv_dxc_create_instance_ = DxcCreateInstanceProc(
+    pfn_dxilconv_dxc_create_instance_ = reinterpret_cast<DxcCreateInstanceProc>(
         GetProcAddress(library_dxilconv_, "DxcCreateInstance"));
     if (pfn_dxilconv_dxc_create_instance_ == nullptr) {
       XELOGD(
@@ -205,8 +206,9 @@ bool D3D12Provider::Initialize() {
   pfn_dxcompiler_dxc_create_instance_ = nullptr;
   library_dxcompiler_ = LoadLibraryW(L"dxcompiler.dll");
   if (library_dxcompiler_) {
-    pfn_dxcompiler_dxc_create_instance_ = DxcCreateInstanceProc(
-        GetProcAddress(library_dxcompiler_, "DxcCreateInstance"));
+    pfn_dxcompiler_dxc_create_instance_ =
+        reinterpret_cast<DxcCreateInstanceProc>(
+            GetProcAddress(library_dxcompiler_, "DxcCreateInstance"));
     if (pfn_dxcompiler_dxc_create_instance_ == nullptr) {
       XELOGD(
           "Failed to get DxcCreateInstance from dxcompiler.dll, converted DXIL "
