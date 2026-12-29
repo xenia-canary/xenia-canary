@@ -30,10 +30,6 @@ PatchDB::PatchDB(const std::filesystem::path patches_root) {
 PatchDB::~PatchDB() = default;
 
 void PatchDB::LoadPatches() {
-  if (!cvars::apply_patches) {
-    return;
-  }
-
   const std::filesystem::path patches_directory = patches_root_ / "patches";
   const std::vector<xe::filesystem::FileInfo> patch_files =
       filesystem::ListFiles(patches_directory);
@@ -248,6 +244,10 @@ bool PatchDB::ReadPatchData(std::vector<PatchDataEntry>& patch_data,
 std::vector<PatchFileEntry> PatchDB::GetTitlePatches(
     const uint32_t title_id, const std::optional<uint64_t> hash) {
   std::vector<PatchFileEntry> title_patches;
+
+  if (!cvars::apply_patches) {
+    return title_patches;
+  }
 
   std::ranges::copy_if(
       std::as_const(loaded_patches_), std::back_inserter(title_patches),
