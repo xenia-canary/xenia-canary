@@ -10,6 +10,7 @@
 #ifndef XENIA_APU_XAUDIO2_XAUDIO2_AUDIO_DRIVER_H_
 #define XENIA_APU_XAUDIO2_XAUDIO2_AUDIO_DRIVER_H_
 
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -64,6 +65,8 @@ class XAudio2AudioDriver : public AudioDriver {
 
   void MTAThread();
 
+  void UpdateVoiceVolume();
+
   void* xaudio2_module_ = nullptr;
   // clang-format off
   HRESULT (__stdcall* xaudio2_create_)(
@@ -110,6 +113,9 @@ class XAudio2AudioDriver : public AudioDriver {
 
   float frames_[frame_count_][kFrameSamplesMax];
   uint32_t current_frame_ = 0;
+
+  std::atomic<float> volume_ = 1.0f;
+  float voice_volume_ = 1.0f;
 };
 
 }  // namespace xaudio2

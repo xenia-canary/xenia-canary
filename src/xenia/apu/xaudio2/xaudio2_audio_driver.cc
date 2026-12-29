@@ -196,9 +196,7 @@ bool XAudio2AudioDriver::InitializeObjects(Objects& objects) {
     return false;
   }
 
-  if (cvars::mute) {
-    objects.pcm_voice->SetVolume(0.0f);
-  }
+  voice_volume_ = 1.0f;
 
   return true;
 }
@@ -224,6 +222,8 @@ void XAudio2AudioDriver::SubmitFrame(float* frame) {
   } else {
     memcpy(output_frame, frame, frame_size_);
   }
+
+  UpdateVoiceVolume();
 
   api::XAUDIO2_BUFFER buffer;
   buffer.Flags = 0;
@@ -273,10 +273,16 @@ void XAudio2AudioDriver::Resume() {
   }
 }
 
-void XAudio2AudioDriver::SetVolume(float volume) {
-  if (cvars::mute) {
+void XAudio2AudioDriver::SetVolume(float volume) { volume_ = volume; }
+
+void XAudio2AudioDriver::UpdateVoiceVolume() {
+  const float volume = cvars::mute ? 0.0f : volume_.load();
+
+  if (volume == voice_volume_) {
     return;
   }
+
+  voice_volume_ = volume;
 
   if (api_minor_version_ >= 8) {
     objects_.api_2_8.pcm_voice->SetVolume(volume);
