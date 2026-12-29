@@ -12,7 +12,8 @@
 #include "xenia/kernel/xboxkrnl/xboxkrnl_video.h"
 
 DEFINE_bool(enable_3d_mode, false,
-            "Enables usage of stereoscopic mode in titles.", "Video");
+            "Enables usage of stereoscopic mode in titles.", "Video",
+            cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace kernel {

@@ -32,16 +32,16 @@
 
 DEFINE_uint32(custom_internal_display_resolution_x, 0,
               "Custom width. See internal_display_resolution. Range 1-1920.",
-              "Video");
+              "Video", cvar::ApplyTime::kNextTitle);
 DEFINE_uint32(custom_internal_display_resolution_y, 0,
               "Custom height. See internal_display_resolution. Range 1-1080.\n",
-              "Video");
+              "Video", cvar::ApplyTime::kNextTitle);
 
 DEFINE_bool(
     store_shaders, true,
     "Store shaders persistently and load them when loading games to avoid "
     "runtime spikes and freezes when playing the game not for the first time.",
-    "GPU.Debug");
+    "GPU.Debug", cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace gpu {

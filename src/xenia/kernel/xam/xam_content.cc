@@ -33,7 +33,7 @@ DEFINE_int32(
     "     Xbox Live Arcade titles.\n"
     " -1 or 0xFFFFFFFF = All possible licenses enabled. Generally a\n"
     "                    bad idea, could lead to undefined behavior.",
-    "Content");
+    "Content", cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace kernel {

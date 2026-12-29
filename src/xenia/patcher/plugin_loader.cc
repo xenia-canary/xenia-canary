@@ -18,7 +18,7 @@ DEFINE_bool(
     "Allows loading of plugins/trainers from plugins\\title_id\\plugin.xex. "
     "Plugin are homebrew xex modules which can be used for making mods. "
     "This feature is experimental.",
-    "General");
+    "General", cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace patcher {

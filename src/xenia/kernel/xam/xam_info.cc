@@ -46,10 +46,10 @@ DEFINE_int32(avpack, 8,
              " 6 = VGA\n"
              " 7 = TV PAL-60\n"
              " 8 = HDMI (default)",
-             "Video");
+             "Video", cvar::ApplyTime::kNextTitle);
 DEFINE_bool(staging_mode, 0,
             "Enables preview mode in dashboards to render debug information.",
-            "Kernel");
+            "Kernel", cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace kernel {

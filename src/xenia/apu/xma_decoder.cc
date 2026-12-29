@@ -54,7 +54,7 @@ extern "C" {
 // using the XMA* functions.
 
 DEFINE_bool(ffmpeg_verbose, false, "Verbose FFmpeg output (debug and above)",
-            "APU");
+            "APU", cvar::ApplyTime::kNow);
 
 DEFINE_bool(use_dedicated_xma_thread, true,
             "Enables XMA decoding on separate thread. Disabled should produce "

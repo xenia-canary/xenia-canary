@@ -38,7 +38,7 @@ DEFINE_bool(disable_instruction_infocache, false,
 
 DEFINE_bool(writable_code_segments, false,
             "Enables a program to write to its own code segments in memory.",
-            "CPU");
+            "CPU", cvar::ApplyTime::kNextTitle);
 
 DEFINE_bool(
     enable_early_precompilation, false,

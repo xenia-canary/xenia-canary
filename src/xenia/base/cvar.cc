@@ -39,6 +39,7 @@ std::map<std::string, ICommandVar*>* CmdVars;
 std::map<std::string, IConfigVar*>* ConfigVars;
 std::multimap<uint32_t, const IConfigVarUpdate*>* IConfigVarUpdate::updates_;
 std::vector<std::string>* config_type_mismatch_warnings = nullptr;
+std::mutex config_mutex;
 
 namespace detail {
 

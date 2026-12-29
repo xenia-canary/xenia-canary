@@ -9,4 +9,5 @@
 
 #include "xenia/apu/apu_flags.h"
 
-DEFINE_bool(mute, false, "Mutes all audio output.", "APU")
+DEFINE_bool(mute, false, "Mutes all audio output.", "APU",
+            cvar::ApplyTime::kNow);

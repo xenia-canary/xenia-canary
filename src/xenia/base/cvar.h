@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -70,6 +71,18 @@ XE_CVAR_DECLARE_TYPE_HELPERS(std::filesystem::path)
 // Track config values that had type mismatches during loading
 extern std::vector<std::string>* config_type_mismatch_warnings;
 
+// Doesn't guard the current values, which are read directly.
+extern std::mutex config_mutex;
+
+// When a value changed while running is used. Before picking anything other
+// than the next start, make sure that nothing keeps a copy of the value for
+// longer.
+enum class ApplyTime {
+  kNextStart,
+  kNextTitle,
+  kNow,
+};
+
 class ICommandVar {
  public:
   virtual ~ICommandVar() = default;
@@ -84,6 +97,7 @@ class IConfigVar : virtual public ICommandVar {
  public:
   virtual const std::string& category() const = 0;
   virtual bool is_transient() const = 0;
+  virtual ApplyTime apply_time() const = 0;
   virtual std::string config_value() const = 0;
   virtual void LoadConfigValue(const toml::node* result) = 0;
   virtual void LoadGameConfigValue(const toml::node* result) = 0;
@@ -119,26 +133,30 @@ template <class T>
 class ConfigVar : public CommandVar<T>, virtual public IConfigVar {
  public:
   ConfigVar<T>(const char* name, T* default_value, const char* description,
-               const char* category, bool is_transient);
+               const char* category, bool is_transient, ApplyTime apply_time);
   std::string config_value() const override;
   const T& GetTypedConfigValue() const;
   const std::string& category() const override;
   bool is_transient() const override;
+  ApplyTime apply_time() const override;
   void AddToLaunchOptions(cxxopts::Options* options) override;
   void LoadConfigValue(const toml::node* result) override;
   void LoadGameConfigValue(const toml::node* result) override;
   void ResetGameConfigValue() override;
   void SetConfigValue(T val);
   void SetGameConfigValue(T val);
-  // Changes the actual value used to the one specified, and also makes it the
-  // one that will be stored when the global config is written next time. After
-  // overriding, however, the next game config loaded may still change it.
+  // Makes the value the one that will be stored when the global config is
+  // written next time, and the one actually used once the apply time is
+  // reached. After overriding, however, the next game config loaded may still
+  // change it.
   void OverrideConfigValue(T val);
 
  private:
   std::string category_;
   bool is_transient_;
+  ApplyTime apply_time_;
   std::unique_ptr<T> config_value_ = nullptr;
+  std::unique_ptr<T> held_value_ = nullptr;
   std::unique_ptr<T> game_config_value_ = nullptr;
   void UpdateValue() override;
   void ResetConfigValueToDefault() override;
@@ -208,10 +226,11 @@ CommandVar<T>::CommandVar(const char* name, T* default_value,
 template <class T>
 ConfigVar<T>::ConfigVar(const char* name, T* default_value,
                         const char* description, const char* category,
-                        bool is_transient)
+                        bool is_transient, ApplyTime apply_time)
     : CommandVar<T>(name, default_value, description),
       category_(category),
-      is_transient_(is_transient) {}
+      is_transient_(is_transient),
+      apply_time_(apply_time) {}
 
 template <class T>
 void CommandVar<T>::UpdateValue() {
@@ -283,14 +302,20 @@ bool ConfigVar<T>::is_transient() const {
   return is_transient_;
 }
 template <class T>
+ApplyTime ConfigVar<T>::apply_time() const {
+  return apply_time_;
+}
+template <class T>
 std::string ConfigVar<T>::config_value() const {
-  if (config_value_) {
-    return this->ToString(*config_value_);
-  }
-  return this->ToString(this->default_value_);
+  std::lock_guard lock(config_mutex);
+  return this->ToString(GetTypedConfigValue());
 }
 template <class T>
 const T& ConfigVar<T>::GetTypedConfigValue() const {
+  if (held_value_) {
+    return *held_value_;
+  }
+
   return config_value_ ? *config_value_ : this->default_value_;
 }
 template <class T>
@@ -300,19 +325,31 @@ void CommandVar<T>::SetCommandLineValue(const T val) {
 }
 template <class T>
 void ConfigVar<T>::SetConfigValue(T val) {
+  std::lock_guard lock(config_mutex);
+  held_value_.reset();
   config_value_ = std::make_unique<T>(val);
   UpdateValue();
 }
 template <class T>
 void ConfigVar<T>::SetGameConfigValue(T val) {
+  std::lock_guard lock(config_mutex);
   game_config_value_ = std::make_unique<T>(val);
   UpdateValue();
 }
 template <class T>
 void ConfigVar<T>::ResetGameConfigValue() {
+  std::lock_guard lock(config_mutex);
+  const bool is_held_value_used =
+      held_value_ && apply_time_ == ApplyTime::kNextTitle;
+
   // Variables may also be assigned directly, don't undo that needlessly.
-  if (!game_config_value_) {
+  if (!game_config_value_ && !is_held_value_used) {
     return;
+  }
+
+  if (is_held_value_used) {
+    config_value_ = std::move(held_value_);
+    this->commandline_value_.reset();
   }
 
   game_config_value_.reset();
@@ -320,6 +357,13 @@ void ConfigVar<T>::ResetGameConfigValue() {
 }
 template <class T>
 void ConfigVar<T>::OverrideConfigValue(T val) {
+  std::lock_guard lock(config_mutex);
+
+  if (apply_time_ != ApplyTime::kNow) {
+    held_value_ = std::make_unique<T>(val);
+    return;
+  }
+
   config_value_ = std::make_unique<T>(val);
   // The user explicitly changes the value at runtime and wants it to take
   // effect immediately. Drop everything with a higher priority. The next game
@@ -359,9 +403,9 @@ void ParseLaunchArgumentsFromAndroidBundle(jobject bundle);
 template <typename T>
 IConfigVar* define_configvar(const char* name, T* default_value,
                              const char* description, const char* category,
-                             bool is_transient) {
+                             bool is_transient, ApplyTime apply_time) {
   IConfigVar* cfgvar = new ConfigVar<T>(name, default_value, description,
-                                        category, is_transient);
+                                        category, is_transient, apply_time);
   AddConfigVar(cfgvar);
   return cfgvar;
 }
@@ -374,47 +418,64 @@ ICommandVar* define_cmdvar(const char* name, T* default_value,
   return cmdvar;
 }
 
-#define DEFINE_bool(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, false, bool)
+constexpr ApplyTime GetApplyTime(ApplyTime apply_time = ApplyTime::kNextStart) {
+  return apply_time;
+}
 
-#define DEFINE_int32(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, false, int32_t)
+#define DEFINE_bool(name, default_value, description, category, ...)   \
+  DEFINE_CVar(name, default_value, description, category, false, bool, \
+              __VA_ARGS__)
 
-#define DEFINE_uint32(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, false, uint32_t)
+#define DEFINE_int32(name, default_value, description, category, ...)     \
+  DEFINE_CVar(name, default_value, description, category, false, int32_t, \
+              __VA_ARGS__)
 
-#define DEFINE_uint64(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, false, uint64_t)
-#define DEFINE_int64(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, false, int64_t)
-#define DEFINE_double(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, false, double)
+#define DEFINE_uint32(name, default_value, description, category, ...)     \
+  DEFINE_CVar(name, default_value, description, category, false, uint32_t, \
+              __VA_ARGS__)
 
-#define DEFINE_string(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, false, std::string)
+#define DEFINE_uint64(name, default_value, description, category, ...)     \
+  DEFINE_CVar(name, default_value, description, category, false, uint64_t, \
+              __VA_ARGS__)
 
-#define DEFINE_path(name, default_value, description, category)  \
-  DEFINE_CVar(name, default_value, description, category, false, \
-              std::filesystem::path)
+#define DEFINE_int64(name, default_value, description, category, ...)     \
+  DEFINE_CVar(name, default_value, description, category, false, int64_t, \
+              __VA_ARGS__)
 
-#define DEFINE_transient_bool(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, true, bool)
+#define DEFINE_double(name, default_value, description, category, ...)   \
+  DEFINE_CVar(name, default_value, description, category, false, double, \
+              __VA_ARGS__)
 
-#define DEFINE_transient_string(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, true, std::string)
+#define DEFINE_string(name, default_value, description, category, ...)        \
+  DEFINE_CVar(name, default_value, description, category, false, std::string, \
+              __VA_ARGS__)
 
-#define DEFINE_transient_path(name, default_value, description, category) \
-  DEFINE_CVar(name, default_value, description, category, true,           \
-              std::filesystem::path)
+#define DEFINE_path(name, default_value, description, category, ...) \
+  DEFINE_CVar(name, default_value, description, category, false,     \
+              std::filesystem::path, __VA_ARGS__)
+
+#define DEFINE_transient_bool(name, default_value, description, category, ...) \
+  DEFINE_CVar(name, default_value, description, category, true, bool,          \
+              __VA_ARGS__)
+
+#define DEFINE_transient_string(name, default_value, description, category,  \
+                                ...)                                         \
+  DEFINE_CVar(name, default_value, description, category, true, std::string, \
+              __VA_ARGS__)
+
+#define DEFINE_transient_path(name, default_value, description, category, ...) \
+  DEFINE_CVar(name, default_value, description, category, true,                \
+              std::filesystem::path, __VA_ARGS__)
 
 #define DEFINE_CVar(name, default_value, description, category, is_transient, \
-                    type)                                                     \
+                    type, ...)                                                \
   namespace cvars {                                                           \
   type name = default_value;                                                  \
   }                                                                           \
   namespace cv {                                                              \
-  static cvar::IConfigVar* const cv_##name = cvar::define_configvar(          \
-      #name, &cvars::name, description, category, is_transient);              \
+  static cvar::IConfigVar* const cv_##name =                                  \
+      cvar::define_configvar(#name, &cvars::name, description, category,      \
+                             is_transient, cvar::GetApplyTime(__VA_ARGS__));  \
   }
 
 // CmdVars can only be strings for now, we don't need any others

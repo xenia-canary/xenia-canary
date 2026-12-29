@@ -23,14 +23,16 @@
 namespace xe {
 namespace hid {
 
-DEFINE_bool(vibration, true, "Toggle controller vibration.", "HID");
+DEFINE_bool(vibration, true, "Toggle controller vibration.", "HID",
+            cvar::ApplyTime::kNow);
 
 DEFINE_double(left_stick_deadzone_percentage, 0.0,
               "Defines deadzone level for left stick. Allowed range [0.0-1.0].",
-              "HID");
+              "HID", cvar::ApplyTime::kNow);
 DEFINE_double(
     right_stick_deadzone_percentage, 0.0,
-    "Defines deadzone level for right stick. Allowed range [0.0-1.0].", "HID");
+    "Defines deadzone level for right stick. Allowed range [0.0-1.0].", "HID",
+    cvar::ApplyTime::kNow);
 
 InputSystem::InputSystem(xe::ui::Window* window) : window_(window) {
 #ifdef XE_PLATFORM_WIN32

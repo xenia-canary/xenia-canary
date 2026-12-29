@@ -24,12 +24,12 @@ DEFINE_path(
     "For shader debugging, path to dump GPU shaders to as they are compiled.",
     "GPU.Debug");
 
-DEFINE_bool(vsync, true, "Enable VSYNC.", "GPU");
+DEFINE_bool(vsync, true, "Enable VSYNC.", "GPU", cvar::ApplyTime::kNow);
 
 DEFINE_uint64(framerate_limit, 0,
               "Maximum frames per second. 0 = Unlimited frames.\n"
               "Defaults to 60, when set to 0, and VSYNC is enabled.",
-              "GPU");
+              "GPU", cvar::ApplyTime::kNow);
 UPDATE_from_uint64(framerate_limit, 2024, 8, 31, 20, 60);
 
 DEFINE_bool(
@@ -63,20 +63,20 @@ DEFINE_bool(
     "textures, for instance, when they are read between texels rather than "
     "at texel centers, or the leftmost/topmost pixels may not be fully covered "
     "when MSAA is used with fullscreen passes.",
-    "GPU.Debug");
+    "GPU.Debug", cvar::ApplyTime::kNow);
 
 DEFINE_int32(occlusion_query_fake_lower_threshold, 80,
              "Lower end of the fake sample count value written on "
              "EVENT_WRITE_ZPD when real occlusion queries are disabled.\n"
              "-1 writes nothing, resulting in some games that sit and hang.\n"
              "0 means the fake result stays fully occluded.",
-             "GPU");
+             "GPU", cvar::ApplyTime::kNow);
 DEFINE_int32(occlusion_query_fake_upper_threshold, 100,
              "Upper end of the fake sample count value written on "
              "EVENT_WRITE_ZPD when real occlusion queries are disabled.\n"
              "Keep this higher than occlusion_query_fake_lower_threshold.\n"
              "Ignored if occlusion_query_fake_lower_threshold is -1.",
-             "GPU");
+             "GPU", cvar::ApplyTime::kNow);
 
 DEFINE_int32(anisotropic_override, -1,
              "Forces anisotropic filtering (AF) for eligible textures.\n"
@@ -90,7 +90,7 @@ DEFINE_int32(anisotropic_override, -1,
              "  3 = Force 4x anisotropic filtering\n"
              "  4 = Force 8x anisotropic filtering\n"
              "  5 = Force 16x anisotropic filtering",
-             "GPU");
+             "GPU", cvar::ApplyTime::kNow);
 
 DEFINE_bool(no_discard_stencil_in_transfer_pipelines, false,
             "Skip stencil bit discard in render target transfer pipelines. "

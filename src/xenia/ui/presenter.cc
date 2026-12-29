@@ -48,7 +48,7 @@ DEFINE_bool(
     present_letterbox, true,
     "Maintain aspect ratio when stretching by displaying bars around the image "
     "when there's no more overscan area to crop out.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 // https://github.com/MonoGame/MonoGame/issues/4697#issuecomment-217779403
 // Using the value from DirectXTK (5% cropped out from each side, thus 90%),
 // which is not exactly the Xbox One title-safe area, but close, and within the
@@ -61,16 +61,16 @@ DEFINE_int32(
     present_safe_area_x, 100,
     "Percentage of the image width that can be kept when presenting to "
     "maintain aspect ratio without letterboxing or stretching.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 DEFINE_int32(
     present_safe_area_y, 100,
     "Percentage of the image height that can be kept when presenting to "
     "maintain aspect ratio without letterboxing or stretching.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 
 DEFINE_bool(fps_overlay, false,
             "Show the frame rate in the top left corner of the window.",
-            "Display");
+            "Display", cvar::ApplyTime::kNow);
 
 namespace xe {
 namespace ui {

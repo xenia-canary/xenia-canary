@@ -21,7 +21,7 @@
 DEFINE_string(notification_sound_path, "",
               "Path (including filename) to selected notification sound. Sound "
               "MUST be in wav format!",
-              "General");
+              "General", cvar::ApplyTime::kNow);
 
 namespace xe {
 namespace ui {

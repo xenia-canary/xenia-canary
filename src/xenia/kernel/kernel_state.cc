@@ -38,10 +38,11 @@
 
 #include "third_party/crypto/TinySHA1.hpp"
 
-DEFINE_bool(apply_title_update, true, "Apply title updates.", "Kernel");
+DEFINE_bool(apply_title_update, true, "Apply title updates.", "Kernel",
+            cvar::ApplyTime::kNextTitle);
 DEFINE_bool(allow_incompatible_title_update, false,
             "Allow title updates with mismatched signatures to be applied.",
-            "Kernel");
+            "Kernel", cvar::ApplyTime::kNextTitle);
 
 DEFINE_uint32(kernel_build_version, 1888, "Define current kernel version",
               "Kernel");

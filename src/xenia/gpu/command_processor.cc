@@ -51,7 +51,7 @@ DEFINE_bool(
 DEFINE_bool(clear_memory_page_state, false,
             "Refresh state of memory pages to enable gpu written data. (Use "
             "for 'Team Ninja' Games to fix missing character models)",
-            "GPU");
+            "GPU", cvar::ApplyTime::kNow);
 
 DEFINE_string(
     occlusion_query, "fast",
@@ -101,7 +101,7 @@ DEFINE_string(
     "the GPU only then (accurate, no stall for resolves only the GPU uses, "
     "one stall per sync point for destinations the CPU reads)\n"
     " none: Disable readback completely (some games render better without it)",
-    "GPU");
+    "GPU", cvar::ApplyTime::kNow);
 
 UPDATE_from_string(readback_resolve, 2025, 12, 4, 21, "fast");
 
@@ -109,7 +109,7 @@ DEFINE_uint32(
     readback_resolve_watch_fallback, 64,
     "How many resolves to a destination the CPU has read are copied at the "
     "next sync point before it's watched again (0 always watches).",
-    "GPU");
+    "GPU", cvar::ApplyTime::kNow);
 
 DEFINE_bool(
     readback_resolve_half_pixel_offset, false,
@@ -132,7 +132,7 @@ DEFINE_bool(
     "the GPU, and this flag isn't needed to handle such behavior). The GPU is "
     "awaited at the guest's next sync point (fence, interrupt or swap) rather "
     "than after every export draw, but each such wait is still costly.",
-    "GPU");
+    "GPU", cvar::ApplyTime::kNow);
 
 namespace xe {
 namespace gpu {
@@ -161,7 +161,10 @@ bool GetGPUSetting(GPUSetting setting) {
 }
 
 ReadbackResolveMode GetReadbackResolveMode() {
+  // The text may be replaced by another thread.
+  std::lock_guard lock(cvar::config_mutex);
   const std::string& mode = cvars::readback_resolve;
+
   if (mode == "full") {
     return ReadbackResolveMode::kFull;
   } else if (mode == "none") {

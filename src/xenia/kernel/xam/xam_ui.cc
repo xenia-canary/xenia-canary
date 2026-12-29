@@ -38,7 +38,7 @@
 
 DEFINE_bool(storage_selection_dialog, false,
             "Show storage device selection dialog when the game requests it.",
-            "UI");
+            "UI", cvar::ApplyTime::kNow);
 
 DECLARE_int32(license_mask);
 

@@ -21,7 +21,7 @@ DEFINE_bool(
     ignore_offset_for_ranged_allocations, false,
     "Allows to ignore 4k offset for physical allocations with provided range. "
     "Certain titles check if result matches provided lower range.",
-    "Memory");
+    "Memory", cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace kernel {

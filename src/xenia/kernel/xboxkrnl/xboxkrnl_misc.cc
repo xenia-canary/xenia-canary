@@ -16,7 +16,7 @@
 DEFINE_bool(allow_mic_initialization, false,
             "Enable Mic Initialization\n"
             " Only set true when testing mic related functions",
-            "Kernel");
+            "Kernel", cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace kernel {

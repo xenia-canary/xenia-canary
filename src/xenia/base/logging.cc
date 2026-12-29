@@ -58,12 +58,12 @@ DEFINE_bool(flush_log, true, "Flush log file after each log line batch.",
 DEFINE_uint32(log_mask, 0,
               "Disables specific categorizes for more granular debug logging. "
               "Kernel = 1, Apu = 2, Cpu = 4, Gpu = 8.",
-              "Logging");
+              "Logging", cvar::ApplyTime::kNow);
 
 DEFINE_int32(
     log_level, 2,
     "Maximum level to be logged. (0=error, 1=warning, 2=info, 3=debug)",
-    "Logging");
+    "Logging", cvar::ApplyTime::kNow);
 
 namespace dp = disruptorplus;
 using namespace xe::literals;

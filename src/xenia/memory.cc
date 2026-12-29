@@ -43,10 +43,11 @@ DEFINE_bool(record_mmio_access_exceptions, true,
             "instruct the recompiler to emit checks",
             "CPU");
 DEFINE_bool(protect_on_release, false,
-            "Protect released memory to prevent accesses.", "Memory");
+            "Protect released memory to prevent accesses.", "Memory",
+            cvar::ApplyTime::kNextTitle);
 DEFINE_bool(scribble_heap, false,
             "Scribble specific or random value into all allocated heap memory.",
-            "Memory");
+            "Memory", cvar::ApplyTime::kNextTitle);
 DEFINE_int32(scribble_heap_value, 0,
              "Value used to fill all allocated heap memory. 0 - Random value. "
              "Valid range: [1-255]",

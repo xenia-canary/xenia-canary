@@ -26,10 +26,12 @@
 #include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"
 
 DEFINE_bool(ignore_thread_priorities, false,
-            "Ignores game-specified thread priorities.", "Kernel");
+            "Ignores game-specified thread priorities.", "Kernel",
+            cvar::ApplyTime::kNextTitle);
 UPDATE_from_bool(ignore_thread_priorities, 2026, 4, 9, 12, true);
 DEFINE_bool(ignore_thread_affinities, true,
-            "Ignores game-specified thread affinities.", "Kernel");
+            "Ignores game-specified thread affinities.", "Kernel",
+            cvar::ApplyTime::kNextTitle);
 
 #if 0
 DEFINE_int64(stack_size_multiplier_hack, 1,

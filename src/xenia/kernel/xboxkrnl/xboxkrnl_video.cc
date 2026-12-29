@@ -21,17 +21,18 @@
 #include "xenia/kernel/xconfig.h"
 #include "xenia/xbox.h"
 
-DEFINE_bool(interlaced, false, "Toggles interlaced mode.", "Video");
+DEFINE_bool(interlaced, false, "Toggles interlaced mode.", "Video",
+            cvar::ApplyTime::kNextTitle);
 // BT.709 on modern monitors and TVs looks the closest to the Xbox 360 connected
 // to an HDTV.
 DEFINE_uint32(kernel_display_gamma_type, 2,
               "Display gamma type: 0 - linear, 1 - sRGB (CRT), 2 - BT.709 "
               "(HDTV), 3 - power specified via kernel_display_gamma_power.",
-              "Kernel");
+              "Kernel", cvar::ApplyTime::kNextTitle);
 UPDATE_from_uint32(kernel_display_gamma_type, 2020, 12, 31, 13, 1);
 DEFINE_double(kernel_display_gamma_power, 2.22222233,
               "Display gamma to use with kernel_display_gamma_type 3.",
-              "Kernel");
+              "Kernel", cvar::ApplyTime::kNextTitle);
 
 static std::pair<uint32_t, uint32_t> CalculateScaledAspectRatio(
     uint32_t fb_x, uint32_t fb_y, bool forced_widescreen) {

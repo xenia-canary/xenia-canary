@@ -88,7 +88,7 @@ DEFINE_string(
     " fxaa_extreme:\n"
     "  NVIDIA Fast Approximate Anti-Aliasing 3.11, extreme quality preset "
     "(39).",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 DEFINE_string(
     postprocess_scaling_and_sharpening, "",
     "Post-processing effect to use for resampling and/or sharpening of the "
@@ -105,14 +105,14 @@ DEFINE_string(
     "upscaling, or AMD FidelityFX Contrast Adaptive Sharpening for sharpening "
     "while not scaling or downsampling.\n"
     "  For scaling by factors of more than 2x2, multiple FSR passes are done.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 DEFINE_double(
     postprocess_ffx_cas_additional_sharpness,
     xe::ui::Presenter::GuestOutputPaintConfig::kCasAdditionalSharpnessDefault,
     "Additional sharpness for AMD FidelityFX Contrast Adaptive Sharpening "
     "(CAS), from 0 to 1.\n"
     "Higher is sharper.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 DEFINE_uint32(
     postprocess_ffx_fsr_max_upsampling_passes,
     xe::ui::Presenter::GuestOutputPaintConfig::kFsrMaxUpscalingPassesMax,
@@ -128,14 +128,14 @@ DEFINE_uint32(
     "impact of multiple FSR upsampling passes is too high, or if softer edges "
     "are desired.\n"
     "The default value is the maximum internally supported by Xenia.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 DEFINE_double(
     postprocess_ffx_fsr_sharpness_reduction,
     xe::ui::Presenter::GuestOutputPaintConfig::kFsrSharpnessReductionDefault,
     "Sharpness reduction for AMD FidelityFX Super Resolution 1.0 (FSR), in "
     "stops.\n"
     "Lower is sharper.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 // Dithering to 8bpc is enabled by default since the effect is minor, only
 // effects what can't be shown normally by host displays, and nothing is changed
 // by it for 8bpc source without resampling.
@@ -146,16 +146,16 @@ DEFINE_bool(
     "On a 10bpc display, the lower 2 bits will still be kept, but noise will "
     "be added to them - disabling may be recommended for 10bpc, but it "
     "depends on the 10bpc displaying capabilities of the actual display used.",
-    "Display");
+    "Display", cvar::ApplyTime::kNow);
 
 DEFINE_int32(recent_titles_entry_amount, 10,
              "Allows user to define how many titles is saved in list of "
              "recently played titles.",
-             "General");
+             "General", cvar::ApplyTime::kNow);
 DEFINE_bool(disable_doubleclick_fullscreen, false,
             "Allows the user to disable the behavior where a fast double-click "
             "causes Xenia to enter fullscreen mode.",
-            "General");
+            "General", cvar::ApplyTime::kNow);
 
 namespace xe {
 namespace app {

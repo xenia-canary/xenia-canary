@@ -17,7 +17,8 @@
 #include "xenia/ui/imgui_guest_notification.h"
 
 DEFINE_bool(show_achievement_notification, false,
-            "Show achievement notification on screen.", "UI");
+            "Show achievement notification on screen.", "UI",
+            cvar::ApplyTime::kNow);
 
 DEFINE_string(
     default_achievements_backend, "GPD",

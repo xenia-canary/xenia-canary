@@ -17,7 +17,7 @@
 #include <regex>
 
 DEFINE_bool(apply_patches, true, "Enables custom patching functionality",
-            "General");
+            "General", cvar::ApplyTime::kNextTitle);
 
 namespace xe {
 namespace patcher {
