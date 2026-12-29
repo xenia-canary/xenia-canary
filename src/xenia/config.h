@@ -26,7 +26,9 @@ namespace config {
 void SetupConfig(const std::filesystem::path& config_folder);
 void LoadGameConfig(const std::string_view title_id);
 void ResetGameConfig();
-void SaveConfig();
+bool SaveConfig();
+void StartSaving();
+void StopSaving();
 }  // namespace config
 
 #endif  // XENIA_CONFIG_H_

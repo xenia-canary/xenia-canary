@@ -506,6 +506,7 @@ bool EmulatorApp::OnInitialize() {
   XELOGI("Storage root: {}", storage_root);
 
   config::SetupConfig(storage_root);
+  config::StartSaving();
 
   // Honor a storage_root set in the config file, which is read only now.
   if (!cvars::storage_root.empty()) {
@@ -603,7 +604,7 @@ void EmulatorApp::OnDestroy() {
   Profiler::Shutdown();
 
   // Write all cvar overrides to the config.
-  config::SaveConfig();
+  config::StopSaving();
 
   // TODO(DrChat): Remove this code and do a proper exit.
   XELOGI("Cheap-skate exit!");

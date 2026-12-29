@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -74,6 +75,8 @@ extern std::vector<std::string>* config_type_mismatch_warnings;
 // Doesn't guard the current values, which are read directly.
 extern std::mutex config_mutex;
 
+extern std::function<void()> on_config_changed;
+
 // When a value changed while running is used. Before picking anything other
 // than the next start, make sure that nothing keeps a copy of the value for
 // longer.
@@ -100,6 +103,8 @@ class IConfigVar : virtual public ICommandVar {
   virtual ApplyTime apply_time() const = 0;
   virtual std::string config_value() const = 0;
   virtual void LoadConfigValue(const toml::node* result) = 0;
+  virtual void LoadConfigEdit(const toml::node* result,
+                              std::string& saved_value) = 0;
   virtual void LoadGameConfigValue(const toml::node* result) = 0;
   virtual void ResetGameConfigValue() = 0;
   virtual void ResetConfigValueToDefault() = 0;
@@ -141,6 +146,8 @@ class ConfigVar : public CommandVar<T>, virtual public IConfigVar {
   ApplyTime apply_time() const override;
   void AddToLaunchOptions(cxxopts::Options* options) override;
   void LoadConfigValue(const toml::node* result) override;
+  void LoadConfigEdit(const toml::node* result,
+                      std::string& saved_value) override;
   void LoadGameConfigValue(const toml::node* result) override;
   void ResetGameConfigValue() override;
   void SetConfigValue(T val);
@@ -199,6 +206,27 @@ void ConfigVar<T>::LoadConfigValue(const toml::node* result) {
     }
     config_type_mismatch_warnings->push_back(this->name_);
   }
+}
+template <class T>
+void ConfigVar<T>::LoadConfigEdit(const toml::node* result,
+                                  std::string& saved_value) {
+  const auto value =
+      detail::GetConfigValue(result, static_cast<const T*>(nullptr));
+
+  if (!value) {
+    return;
+  }
+
+  const std::string file_value = this->ToString(*value);
+  std::lock_guard lock(config_mutex);
+
+  // A change in the emulator since the last save wins over the edit.
+  if (file_value != saved_value &&
+      this->ToString(GetTypedConfigValue()) == saved_value) {
+    held_value_ = std::make_unique<T>(*value);
+  }
+
+  saved_value = file_value;
 }
 template <class T>
 void ConfigVar<T>::LoadGameConfigValue(const toml::node* result) {
@@ -340,7 +368,7 @@ template <class T>
 void ConfigVar<T>::ResetGameConfigValue() {
   std::lock_guard lock(config_mutex);
   const bool is_held_value_used =
-      held_value_ && apply_time_ == ApplyTime::kNextTitle;
+      held_value_ && apply_time_ != ApplyTime::kNextStart;
 
   // Variables may also be assigned directly, don't undo that needlessly.
   if (!game_config_value_ && !is_held_value_used) {
@@ -357,20 +385,29 @@ void ConfigVar<T>::ResetGameConfigValue() {
 }
 template <class T>
 void ConfigVar<T>::OverrideConfigValue(T val) {
-  std::lock_guard lock(config_mutex);
+  bool is_changed = false;
 
-  if (apply_time_ != ApplyTime::kNow) {
-    held_value_ = std::make_unique<T>(val);
-    return;
+  {
+    std::lock_guard lock(config_mutex);
+    is_changed = GetTypedConfigValue() != val;
+
+    if (apply_time_ == ApplyTime::kNow) {
+      held_value_.reset();
+      config_value_ = std::make_unique<T>(val);
+      // The user explicitly changes the value at runtime and wants it to take
+      // effect immediately. Drop everything with a higher priority. The next
+      // game config load, however, may still change it.
+      game_config_value_.reset();
+      this->commandline_value_.reset();
+      UpdateValue();
+    } else {
+      held_value_ = std::make_unique<T>(val);
+    }
   }
 
-  config_value_ = std::make_unique<T>(val);
-  // The user explicitly changes the value at runtime and wants it to take
-  // effect immediately. Drop everything with a higher priority. The next game
-  // config load, however, may still change it.
-  game_config_value_.reset();
-  this->commandline_value_.reset();
-  UpdateValue();
+  if (is_changed && on_config_changed) {
+    on_config_changed();
+  }
 }
 template <class T>
 void ConfigVar<T>::ResetConfigValueToDefault() {

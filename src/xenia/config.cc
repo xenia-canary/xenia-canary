@@ -9,6 +9,15 @@
 
 #include "config.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <thread>
+
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/assert.h"
 #include "xenia/base/cvar.h"
@@ -17,6 +26,7 @@
 #include "xenia/base/string.h"
 #include "xenia/base/string_buffer.h"
 #include "xenia/base/system.h"
+#include "xenia/base/threading.h"
 
 toml::parse_result ParseFile(const std::filesystem::path& filename) {
   return toml::parse_file(xe::path_to_utf8(filename));
@@ -35,6 +45,24 @@ std::string config_name = "xenia-canary.config.toml";
 std::filesystem::path config_folder;
 std::filesystem::path config_path;
 std::string game_config_suffix = ".config.toml";
+
+constexpr std::chrono::seconds kSaveDelay(1);
+constexpr std::chrono::seconds kRetryDelay(5);
+
+struct SaveState {
+  std::mutex mutex;
+  std::string file_contents;
+  std::map<std::string, std::string> saved_values;
+
+  std::mutex request_mutex;
+  std::condition_variable request;
+  bool is_requested = false;
+  bool is_stopping = false;
+  std::thread thread;
+};
+
+// Never destroyed, the thread may still be running when the process exits.
+static SaveState& save_state = *new SaveState();
 
 bool sortCvar(cvar::IConfigVar* a, cvar::IConfigVar* b) {
   if (a->category() < b->category()) {
@@ -93,6 +121,16 @@ void PrintConfigToLog(const std::filesystem::path& file_path) {
   file.close();
 }
 
+static std::optional<std::string> ReadText(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+
+  if (!file) {
+    return std::nullopt;
+  }
+
+  return std::string(std::istreambuf_iterator<char>(file), {});
+}
+
 void ReadConfig(const std::filesystem::path& file_path,
                 bool update_if_no_version_stored) {
   if (!cvar::ConfigVars) {
@@ -119,7 +157,12 @@ void ReadConfig(const std::filesystem::path& file_path,
     if (config_key_node) {
       config_var->LoadConfigValue(config_key_node.node());
     }
+
+    save_state.saved_values[config_var->name()] = config_var->config_value();
   }
+
+  save_state.file_contents = ReadText(file_path).value_or("");
+
   uint32_t config_defaults_date = defaults_date_cvar->GetTypedConfigValue();
   if (update_if_no_version_stored || config_defaults_date) {
     cvar::IConfigVarUpdate::ApplyUpdates(config_defaults_date);
@@ -166,9 +209,87 @@ void ReadGameConfig(const std::filesystem::path& file_path) {
   XELOGI("Loaded game config: {}", file_path);
 }
 
-void SaveConfig() {
-  if (config_path.empty()) {
-    return;
+static bool LoadFileEdits() {
+  std::error_code error;
+
+  if (!std::filesystem::exists(config_path, error)) {
+    save_state.file_contents.clear();
+    return !error;
+  }
+
+  const auto contents = ReadText(config_path);
+
+  if (!contents) {
+    XELOGE("Config not saved, failed to read '{}'", config_path);
+    return false;
+  }
+
+  if (*contents == save_state.file_contents) {
+    return true;
+  }
+
+  toml::parse_result config;
+
+  try {
+    config = toml::parse(*contents);
+  } catch (const toml::parse_error& e) {
+    XELOGE("Config not saved, '{}' was edited and has an error: {}",
+           config_path, e.what());
+    return false;
+  }
+
+  for (auto& [name, saved_value] : save_state.saved_values) {
+    cvar::IConfigVar* config_var = cvar::ConfigVars->at(name);
+    const auto node =
+        config.at_path(toml::path(config_var->category() + "." + name));
+
+    if (node) {
+      config_var->LoadConfigEdit(node.node(), saved_value);
+    }
+  }
+
+  save_state.file_contents = *contents;
+  return true;
+}
+
+static bool ReplaceConfigFile(const std::string_view contents) {
+  std::error_code error;
+  std::filesystem::path target =
+      std::filesystem::weakly_canonical(config_path, error);
+
+  if (error) {
+    target = config_path;
+  }
+
+  std::filesystem::path temporary = target;
+  temporary += ".tmp";
+
+  std::ofstream file(temporary, std::ios::binary);
+  file << contents;
+  file.close();
+
+  if (file) {
+    std::filesystem::rename(temporary, target, error);
+
+    if (!error) {
+      return true;
+    }
+  }
+
+  XELOGE("Failed to write '{}'. {}", target, error ? error.message() : "");
+  std::filesystem::remove(temporary, error);
+  return false;
+}
+
+bool SaveConfig() {
+  if (config_path.empty() || !cvar::ConfigVars) {
+    return true;
+  }
+
+  std::lock_guard lock(save_state.mutex);
+
+  if (!LoadFileEdits()) {
+    return false;
   }
 
   // All cvar defaults have been updated on loading - store the current date.
@@ -179,10 +300,8 @@ void SaveConfig() {
       cvar::IConfigVarUpdate::GetLastUpdateDate());
 
   std::vector<cvar::IConfigVar*> vars;
-  if (cvar::ConfigVars) {
-    for (const auto& s : *cvar::ConfigVars) {
-      vars.push_back(s.second);
-    }
+  for (const auto& s : *cvar::ConfigVars) {
+    vars.push_back(s.second);
   }
   std::ranges::sort(vars, [](auto a, auto b) {
     if (a->category() < b->category()) {
@@ -199,6 +318,7 @@ void SaveConfig() {
 
   // we use our own write logic because cpptoml doesn't
   // allow us to specify comments :(
+  std::map<std::string, std::string> saved_values;
   std::string last_category;
   bool last_multiline_description = false;
   xe::StringBuffer sb;
@@ -219,11 +339,11 @@ void SaveConfig() {
       sb.Append('\n');
     }
 
-    auto value = config_var->config_value();
+    const std::string value = config_var->config_value();
+    saved_values[config_var->name()] = value;
     size_t line_count;
     if (xe::utf8::find_any_of(value, "\n") == std::string_view::npos) {
-      auto line = fmt::format("{} = {}", config_var->name(),
-                              config_var->config_value());
+      auto line = fmt::format("{} = {}", config_var->name(), value);
       sb.Append(line);
       line_count = xe::utf8::count(line);
     } else {
@@ -267,13 +387,76 @@ void SaveConfig() {
   // save the config file
   xe::filesystem::CreateParentFolder(config_path);
 
-  auto handle = xe::filesystem::OpenFile(config_path, "wb");
-  if (!handle) {
-    XELOGE("Failed to open '{}' for writing.", config_path);
-  } else {
-    fwrite(sb.buffer(), 1, sb.length(), handle);
-    fclose(handle);
+  const std::string contents(sb.buffer(), sb.length());
+
+  if (contents != save_state.file_contents && !ReplaceConfigFile(contents)) {
+    return false;
   }
+
+  save_state.file_contents = contents;
+  save_state.saved_values = std::move(saved_values);
+  return true;
+}
+
+static void SaveThreadMain() {
+  xe::threading::set_name("Config");
+
+  const auto has_request = []() {
+    return save_state.is_requested || save_state.is_stopping;
+  };
+
+  std::unique_lock lock(save_state.request_mutex);
+
+  while (true) {
+    save_state.request.wait(lock, has_request);
+
+    while (save_state.is_requested && !save_state.is_stopping) {
+      save_state.is_requested = false;
+      save_state.request.wait_for(lock, kSaveDelay, has_request);
+    }
+
+    if (save_state.is_stopping) {
+      return;
+    }
+
+    lock.unlock();
+    const bool is_saved = SaveConfig();
+    lock.lock();
+
+    if (!is_saved) {
+      save_state.is_requested = true;
+      save_state.request.wait_for(lock, kRetryDelay,
+                                  []() { return save_state.is_stopping; });
+    }
+  }
+}
+
+static void RequestSave() {
+  {
+    std::lock_guard lock(save_state.request_mutex);
+    save_state.is_requested = true;
+  }
+
+  save_state.request.notify_one();
+}
+
+void StartSaving() {
+  save_state.thread = std::thread(SaveThreadMain);
+  cvar::on_config_changed = RequestSave;
+}
+
+void StopSaving() {
+  if (save_state.thread.joinable()) {
+    {
+      std::lock_guard lock(save_state.request_mutex);
+      save_state.is_stopping = true;
+    }
+
+    save_state.request.notify_one();
+    save_state.thread.join();
+  }
+
+  SaveConfig();
 }
 
 void SetupConfig(const std::filesystem::path& config_folder) {

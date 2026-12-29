@@ -1793,6 +1793,9 @@ X_STATUS Emulator::CompleteLaunch(const std::filesystem::path& path,
   title_name_ = "";
   title_version_ = "";
   display_window_->SetIcon(nullptr, 0);
+
+  // Pick up edits made to the config file while running.
+  config::SaveConfig();
   config::ResetGameConfig();
 
   // Allow xam to request module loads.
