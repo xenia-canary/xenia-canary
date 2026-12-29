@@ -160,21 +160,6 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
       kernel::object_ref<kernel::XHostThread>(new kernel::XHostThread(
           kernel_state_, 128 * 1024, 0,
           [this]() {
-            uint64_t normalized_framerate_limit =
-                std::max<uint64_t>(0, cvars::framerate_limit);
-
-            // If VSYNC is enabled, but frames are not limited,
-            // lock framerate at default value of 60
-            if (normalized_framerate_limit == 0 && cvars::vsync) {
-              normalized_framerate_limit = 60;
-            }
-
-            const double vsync_duration_d =
-                cvars::vsync
-                    ? std::max<double>(5.0,
-                                       1000.0 / static_cast<double>(
-                                                    normalized_framerate_limit))
-                    : 1.0;
             uint64_t last_frame_time = Clock::QueryGuestTickCount();
             // Deadline the Linux branch paces to, and the most lateness it
             // will try to make up before giving the missed beats up.
@@ -202,11 +187,23 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
                 continue;
               }
 
+              const bool is_vsync_enabled = cvars::vsync;
+              uint64_t normalized_framerate_limit = cvars::framerate_limit;
+
+              // If VSYNC is enabled, but frames are not limited,
+              // lock framerate at default value of 60
+              if (normalized_framerate_limit == 0 && is_vsync_enabled) {
+                normalized_framerate_limit = 60;
+              }
+
+              const double vsync_duration_d =
+                  std::max(5.0, 1000.0 / double(normalized_framerate_limit));
+
               register_file()->values[XE_GPU_REG_D1MODE_V_COUNTER] +=
                   GetResolution().second;
 
 #if XE_PLATFORM_WIN32
-              if (cvars::vsync) {
+              if (is_vsync_enabled) {
                 const uint64_t current_time = Clock::QueryGuestTickCount();
                 const uint64_t tick_freq = Clock::guest_tick_frequency();
                 const uint64_t time_delta = current_time - last_frame_time;
@@ -225,7 +222,7 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
                 }
               }
 
-              if (!cvars::vsync) {
+              if (!is_vsync_enabled) {
                 MarkVblank();
                 if (normalized_framerate_limit > 0) {
                   // framerate_limit is over 0, vsync disabled
@@ -243,10 +240,10 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
 #if XE_PLATFORM_LINUX
               MarkVblank();
 
-              if (cvars::vsync || normalized_framerate_limit > 0) {
+              if (is_vsync_enabled || normalized_framerate_limit > 0) {
                 uint64_t sleep_duration_ns =
                     static_cast<uint64_t>(vsync_duration_d * 1000000.0);
-                if (!cvars::vsync && normalized_framerate_limit > 0) {
+                if (!is_vsync_enabled && normalized_framerate_limit > 0) {
                   sleep_duration_ns = 1000000000 / normalized_framerate_limit;
                 }
                 // Sleeping a flat period from wherever the thread woke makes
@@ -284,6 +281,8 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
                 // the missed beats until the guest has had as many as real
                 // time says it should.
               } else {
+                // Don't catch up on this time if a limit is set later.
+                next_vblank_deadline = steady_time_point();
                 xe::threading::Sleep(std::chrono::milliseconds(1));
               }
 #endif
