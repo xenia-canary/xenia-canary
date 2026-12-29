@@ -30,16 +30,11 @@ PluginLoader::PluginLoader(kernel::KernelState* kernel_state,
   kernel_state_ = kernel_state;
   plugins_root_ = plugins_root;
   is_any_plugin_loaded_ = false;
-
-  if (!cvars::allow_plugins) {
-    return;
-  }
-
-  plugin_configs_.clear();
-  LoadConfigs();
 }
 
 void PluginLoader::LoadConfigs() {
+  plugin_configs_.clear();
+
   // Iterate through directory and check if .toml file exists
   std::vector<xe::filesystem::FileInfo> dir_files =
       xe::filesystem::ListDirectories(plugins_root_);
@@ -158,8 +153,10 @@ std::vector<uint64_t> PluginLoader::GetHashes(
   return hashes;
 }
 
-bool PluginLoader::IsAnyPluginForTitleAvailable(
-    const uint32_t title_id, const uint64_t module_hash) const {
+bool PluginLoader::IsAnyPluginForTitleAvailable(const uint32_t title_id,
+                                                const uint64_t module_hash) {
+  LoadConfigs();
+
   const auto result = std::ranges::find_if(
       plugin_configs_, [title_id, module_hash](const PluginInfoEntry& entry) {
         const auto hash_exists =
