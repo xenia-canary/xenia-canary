@@ -264,6 +264,7 @@ class EmulatorWindow {
   void CpuBreakIntoHostDebugger();
   void GpuTraceFrame();
   void GpuClearCaches();
+  void ToggleVsync();
   void ToggleDisplayConfigDialog();
   void ToggleControllerVibration();
   void ShowCompatibility();

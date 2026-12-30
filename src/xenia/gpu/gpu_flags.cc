@@ -132,3 +132,11 @@ DEFINE_bool(texture_point_snap, false,
             "centers. Fixes texture seams in titles that use virtual textures, "
             "e.g. idTech 5, but may cause rendering issues in other titles.",
             "GPU");
+
+namespace xe {
+namespace gpu {
+
+void ToggleVsync() { OVERRIDE_bool(vsync, !cvars::vsync); }
+
+}  // namespace gpu
+}  // namespace xe

@@ -53,6 +53,14 @@ DECLARE_bool(xenos_sample_positions);
 
 DECLARE_bool(texture_point_snap);
 
+namespace xe {
+namespace gpu {
+
+void ToggleVsync();
+
+}  // namespace gpu
+}  // namespace xe
+
 #define XE_GPU_FINE_GRAINED_DRAW_SCOPES 1
 
 #endif  // XENIA_GPU_GPU_FLAGS_H_

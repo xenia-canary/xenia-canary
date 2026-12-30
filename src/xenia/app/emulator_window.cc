@@ -36,6 +36,7 @@
 #include "xenia/cpu/processor.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
+#include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/graphics_system.h"
 #include "xenia/hid/input_system.h"
 #include "xenia/kernel/xam/profile_manager.h"
@@ -890,6 +891,12 @@ bool EmulatorWindow::Initialize() {
     gpu_menu->AddChild(
         MenuItem::Create(MenuItem::Type::kString, "&Clear Runtime Caches", "F5",
                          std::bind(&EmulatorWindow::GpuClearCaches, this)));
+  }
+  gpu_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
+  {
+    gpu_menu->AddChild(
+        MenuItem::Create(MenuItem::Type::kString, "Toggle &VSync", "",
+                         std::bind(&EmulatorWindow::ToggleVsync, this)));
   }
   main_menu->AddChild(std::move(gpu_menu));
 
@@ -1778,6 +1785,13 @@ void EmulatorWindow::ToggleContentListDialog() {
       content_list_dialog_.reset();
     }
   }
+}
+
+void EmulatorWindow::ToggleVsync() {
+  gpu::ToggleVsync();
+
+  new xe::ui::HostNotificationWindow(imgui_drawer(), "VSync",
+                                     cvars::vsync ? "Enabled" : "Disabled", 0);
 }
 
 void EmulatorWindow::ToggleControllerVibration() {
