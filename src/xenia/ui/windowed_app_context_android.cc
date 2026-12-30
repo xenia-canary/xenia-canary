@@ -25,6 +25,7 @@
 #include "xenia/base/assert.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/main_android.h"
+#include "xenia/ui/ui_factory.h"
 #include "xenia/ui/window_android.h"
 #include "xenia/ui/windowed_app.h"
 
@@ -583,6 +584,7 @@ int AndroidWindowedAppContext::UIThreadLooperCallback(int fd, int events,
 bool AndroidWindowedAppContext::InitializeApp(std::unique_ptr<WindowedApp> (
     *app_creator)(WindowedAppContext& app_context)) {
   assert_null(app_);
+  UIFactory::Set(CreatePlatformUIFactory());
   app_ = app_creator(*this);
   if (!app_->OnInitialize()) {
     app_->InvokeOnDestroy();

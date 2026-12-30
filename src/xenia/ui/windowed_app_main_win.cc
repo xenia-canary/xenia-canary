@@ -17,6 +17,7 @@
 #include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/ui/ui_factory.h"
 #include "xenia/ui/windowed_app.h"
 #include "xenia/ui/windowed_app_context_win.h"
 
@@ -325,6 +326,8 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev,
     if (!app_context.Initialize()) {
       return EXIT_FAILURE;
     }
+
+    xe::ui::UIFactory::Set(xe::ui::CreatePlatformUIFactory());
 
     std::unique_ptr<xe::ui::WindowedApp> app =
         xe::ui::GetWindowedAppCreator()(app_context);

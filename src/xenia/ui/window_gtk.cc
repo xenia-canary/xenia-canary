@@ -77,14 +77,6 @@ static void SetDefaultIconsOnce() {
   g_list_free_full(icons, g_object_unref);
 }
 
-std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
-                                       const std::string_view title,
-                                       uint32_t desired_logical_width,
-                                       uint32_t desired_logical_height) {
-  return std::make_unique<GTKWindow>(app_context, title, desired_logical_width,
-                                     desired_logical_height);
-}
-
 GTKWindow::GTKWindow(WindowedAppContext& app_context,
                      const std::string_view title,
                      uint32_t desired_logical_width,
@@ -1265,13 +1257,6 @@ gboolean GTKWindow::DrawHandler(GtkWidget* widget, cairo_t* cr,
     window->OnPaint();
   }
   return true;
-}
-
-std::unique_ptr<ui::MenuItem> MenuItem::Create(Type type,
-                                               const std::string& text,
-                                               const std::string& hotkey,
-                                               std::function<void()> callback) {
-  return std::make_unique<GTKMenuItem>(type, text, hotkey, callback);
 }
 
 void GTKMenuItem::ActivateHandler(GtkWidget* menu_item, gpointer user_data) {

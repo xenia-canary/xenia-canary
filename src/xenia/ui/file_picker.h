@@ -102,6 +102,8 @@ class FilePicker {
   std::vector<std::filesystem::path> selected_files_;
 };
 
+std::unique_ptr<FilePicker> CreatePlatformFilePicker();
+
 }  // namespace ui
 }  // namespace xe
 

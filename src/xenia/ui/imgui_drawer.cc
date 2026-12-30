@@ -23,6 +23,7 @@
 #include "xenia/ui/imgui_notification.h"
 #include "xenia/ui/resources.h"
 #include "xenia/ui/ui_event.h"
+#include "xenia/ui/ui_factory.h"
 #include "xenia/ui/window.h"
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -44,10 +45,6 @@
 #include <fontconfig/fontconfig.h>
 
 #include "embedded_font.h"
-#endif
-
-#ifdef XE_PLATFORM_LINUX
-#include <gtk/gtk.h>
 #endif
 
 DEFINE_path(
@@ -151,22 +148,16 @@ void ImGuiDrawer::RemoveNotification(ImGuiNotification* dialog) {
   DetachIfLastWindowRemoved();
 }
 
-#ifdef XE_PLATFORM_LINUX
 static void SetClipboardText(ImGuiContext* ctx, const char* text) {
-  GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-  gtk_clipboard_set_text(clipboard, text, -1);
+  UIFactory::Get().SetClipboardText(text);
 }
 
 static const char* GetClipboardText(ImGuiContext* ctx) {
   // Must stay valid until the next call.
-  static gchar* text = nullptr;
-  g_free(text);
-
-  GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-  text = gtk_clipboard_wait_for_text(clipboard);
-  return text;
+  static std::string text;
+  text = UIFactory::Get().GetClipboardText();
+  return text.c_str();
 }
-#endif
 
 void ImGuiDrawer::Initialize() {
   // Setup ImGui internal state.
@@ -183,11 +174,12 @@ void ImGuiDrawer::Initialize() {
   font_size_ = std::max((float)cvars::font_size, 8.f);
   InitializeFonts(font_size_);
 
-#ifdef XE_PLATFORM_LINUX
   auto& platform_io = ImGui::GetPlatformIO();
-  platform_io.Platform_SetClipboardTextFn = SetClipboardText;
-  platform_io.Platform_GetClipboardTextFn = GetClipboardText;
-#endif
+
+  if (UIFactory::Get().has_clipboard()) {
+    platform_io.Platform_SetClipboardTextFn = SetClipboardText;
+    platform_io.Platform_GetClipboardTextFn = GetClipboardText;
+  }
 
   auto& style = ImGui::GetStyle();
   style.FontSizeBase = font_size_;

@@ -14,6 +14,7 @@
 #include "xenia/base/console_window.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
+#include "xenia/ui/ui_factory.h"
 #include "xenia/ui/windowed_app.h"
 #include "xenia/ui/windowed_app_context_gtk.h"
 
@@ -42,6 +43,8 @@ int main(int argc_pre_gtk, char** argv_pre_gtk) {
 
   {
     xe::ui::GTKWindowedAppContext app_context;
+
+    xe::ui::UIFactory::Set(xe::ui::CreatePlatformUIFactory());
 
     std::unique_ptr<xe::ui::WindowedApp> app =
         xe::ui::GetWindowedAppCreator()(app_context);

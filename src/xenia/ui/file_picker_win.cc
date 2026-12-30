@@ -29,7 +29,7 @@ class Win32FilePicker : public FilePicker {
  private:
 };
 
-std::unique_ptr<FilePicker> FilePicker::Create() {
+std::unique_ptr<FilePicker> CreatePlatformFilePicker() {
   return std::make_unique<Win32FilePicker>();
 }
 

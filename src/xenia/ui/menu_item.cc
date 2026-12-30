@@ -9,6 +9,9 @@
 
 #include "xenia/ui/menu_item.h"
 
+#include "xenia/base/assert.h"
+#include "xenia/ui/ui_factory.h"
+
 namespace xe {
 namespace ui {
 
@@ -23,6 +26,12 @@ std::unique_ptr<MenuItem> MenuItem::Create(Type type, const std::string& text) {
 std::unique_ptr<MenuItem> MenuItem::Create(Type type, const std::string& text,
                                            std::function<void()> callback) {
   return MenuItem::Create(type, text, "", std::move(callback));
+}
+
+std::unique_ptr<MenuItem> MenuItem::Create(Type type, const std::string& text,
+                                           const std::string& hotkey,
+                                           std::function<void()> callback) {
+  return UIFactory::Get().MakeMenuItem(type, text, hotkey, std::move(callback));
 }
 
 MenuItem::MenuItem(Type type, const std::string& text,

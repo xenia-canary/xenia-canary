@@ -17,12 +17,21 @@
 #include "xenia/base/logging.h"
 #include "xenia/ui/imgui_drawer.h"
 #include "xenia/ui/presenter.h"
+#include "xenia/ui/ui_factory.h"
 
 DEFINE_int32(window_size_x, 1280, "Xenia window width", "UI");
 DEFINE_int32(window_size_y, 720, "Xenia window height", "UI");
 
 namespace xe {
 namespace ui {
+
+std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
+                                       const std::string_view title,
+                                       uint32_t desired_logical_width,
+                                       uint32_t desired_logical_height) {
+  return UIFactory::Get().MakeWindow(app_context, title, desired_logical_width,
+                                     desired_logical_height);
+}
 
 Window::Window(WindowedAppContext& app_context, const std::string_view title,
                uint32_t desired_logical_width, uint32_t desired_logical_height)

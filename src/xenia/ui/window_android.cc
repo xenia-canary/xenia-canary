@@ -25,14 +25,6 @@
 namespace xe {
 namespace ui {
 
-std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
-                                       const std::string_view title,
-                                       uint32_t desired_logical_width,
-                                       uint32_t desired_logical_height) {
-  return std::make_unique<AndroidWindow>(
-      app_context, title, desired_logical_width, desired_logical_height);
-}
-
 AndroidWindow::~AndroidWindow() {
   EnterDestructor();
   auto& android_app_context =
@@ -309,13 +301,6 @@ void AndroidWindow::RequestPaintImpl() {
       static_cast<AndroidWindowedAppContext&>(app_context());
   assert_true(android_app_context.GetActivityWindow() == this);
   android_app_context.PostInvalidateWindowSurface();
-}
-
-std::unique_ptr<ui::MenuItem> MenuItem::Create(Type type,
-                                               const std::string& text,
-                                               const std::string& hotkey,
-                                               std::function<void()> callback) {
-  return std::make_unique<AndroidMenuItem>(type, text, hotkey, callback);
 }
 
 }  // namespace ui

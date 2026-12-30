@@ -29,7 +29,7 @@ class AndroidFilePicker : public FilePicker {
   bool Show(Window* parent_window) override { return false; }
 };
 
-std::unique_ptr<FilePicker> FilePicker::Create() {
+std::unique_ptr<FilePicker> CreatePlatformFilePicker() {
   return std::make_unique<AndroidFilePicker>();
 }
 

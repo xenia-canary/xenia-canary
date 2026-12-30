@@ -26,14 +26,6 @@
 namespace xe {
 namespace ui {
 
-std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
-                                       const std::string_view title,
-                                       uint32_t desired_logical_width,
-                                       uint32_t desired_logical_height) {
-  return std::make_unique<Win32Window>(
-      app_context, title, desired_logical_width, desired_logical_height);
-}
-
 Win32Window::Win32Window(WindowedAppContext& app_context,
                          const std::string_view title,
                          uint32_t desired_logical_width,
@@ -1423,13 +1415,6 @@ LRESULT CALLBACK Win32Window::WndProcThunk(HWND hWnd, UINT message,
     }
   }
   return DefWindowProc(hWnd, message, wParam, lParam);
-}
-
-std::unique_ptr<ui::MenuItem> MenuItem::Create(Type type,
-                                               const std::string& text,
-                                               const std::string& hotkey,
-                                               std::function<void()> callback) {
-  return std::make_unique<Win32MenuItem>(type, text, hotkey, callback);
 }
 
 Win32MenuItem::Win32MenuItem(Type type, const std::string& text,
