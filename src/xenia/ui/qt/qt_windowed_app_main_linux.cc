@@ -16,6 +16,7 @@
 #include "embedded_icon.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
+#include "xenia/ui/qt/qt_color_scheme_gtk.h"
 
 namespace xe {
 namespace ui {
@@ -42,6 +43,7 @@ void SetUpQApplication() {
   }
 
   QApplication::setWindowIcon(icon);
+  FollowDesktopColorScheme();
 }
 
 bool InitializeQtApp(const WindowedApp& app, int argc, char** argv) {
