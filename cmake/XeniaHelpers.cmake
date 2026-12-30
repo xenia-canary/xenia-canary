@@ -93,6 +93,23 @@ function(xe_platform_sources target base_path)
   target_sources(${target} PRIVATE ${_sources})
 endfunction()
 
+# xe_use_qt_ui(target)
+#
+# Makes an executable start with Qt instead of the platform's own windows.
+function(xe_use_qt_ui target)
+  target_sources(${target} PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/xenia/ui/qt/qt_windowed_app_main.cc)
+  target_link_libraries(${target} PRIVATE xenia-ui-qt)
+  # Windows only finds the Qt libraries next to the executable.
+  if(WIN32 AND TARGET Qt6::windeployqt)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND Qt6::windeployqt --no-translations --no-opengl-sw
+        --no-system-d3d-compiler --no-system-dxc-compiler --no-compiler-runtime
+        --verbose 0 "$<TARGET_FILE:${target}>"
+      VERBATIM)
+  endif()
+endfunction()
+
 # xe_target_defaults(target)
 #
 # Applies xenia-specific compile settings to a target:

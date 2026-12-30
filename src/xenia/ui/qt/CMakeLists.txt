@@ -1,0 +1,10 @@
+add_library(xenia-ui-qt STATIC)
+xe_platform_sources(xenia-ui-qt ${CMAKE_CURRENT_SOURCE_DIR})
+set_target_properties(xenia-ui-qt PROPERTIES AUTOMOC ON)
+# Qt's emit keyword is also a name in the CPU code.
+target_compile_definitions(xenia-ui-qt PUBLIC QT_NO_KEYWORDS)
+target_link_libraries(xenia-ui-qt PUBLIC xenia-base xenia-ui Qt6::Widgets)
+if(WIN32)
+  target_link_libraries(xenia-ui-qt PRIVATE dwmapi)
+endif()
+xe_target_defaults(xenia-ui-qt)

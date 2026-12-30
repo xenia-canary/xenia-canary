@@ -9,8 +9,13 @@ if(XENIA_BUILD_MISC)
   add_executable(xenia-ui-window-d3d12-demo WIN32
     ${CMAKE_CURRENT_SOURCE_DIR}/../window_demo.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/d3d12_window_demo.cc
-    ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_win.cc
   )
+  if(XENIA_BUILD_QT)
+    xe_use_qt_ui(xenia-ui-window-d3d12-demo)
+  else()
+    target_sources(xenia-ui-window-d3d12-demo PRIVATE
+      ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_win.cc)
+  endif()
   # ImGui's controller support needs the kernel.
   target_link_libraries(xenia-ui-window-d3d12-demo PRIVATE
     xenia-apu xenia-apu-nop xenia-base xenia-core xenia-cpu
