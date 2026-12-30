@@ -29,34 +29,24 @@ namespace xam {
 // integer. Just under 1 TiB, so the lower 32 bits in bytes stay positive too.
 static constexpr uint64_t kMaxReportedSpace = 1_TiB - 2_GiB - 4_KiB;
 
-// TODO(gibbed): real information.
-//
-// Until we expose real information about a HDD device, we
-// claim there is 3GB free on a 4GB dummy HDD.
-//
-// There is a possibility that certain games are bugged in that
-// they incorrectly only look at the lower 32-bits of free_bytes,
-// when it is a 64-bit value. Which means any size above ~4GB
-// will not be recognized properly.
-#define ONE_GB (1024ull * 1024ull * 1024ull)
-
 static constexpr DummyDeviceInfo dummy_hdd_device_info_ = {
-    DummyDeviceId::HDD, DeviceType::HDD,
-    20ull * ONE_GB,  // 20GB
-    10ull * ONE_GB,  // 10GB.
+    DummyDeviceId::HDD,
+    DeviceType::HDD,
+    0,  // the host's space is reported instead
+    0,
     u"Dummy HDD",
 };
 static constexpr DummyDeviceInfo dummy_odd_device_info_ = {
-    DummyDeviceId::ODD, DeviceType::ODD,
-    7ull * ONE_GB,  // 7GB (rough maximum)
-    0ull * ONE_GB,  // read-only FS, so no free space
+    DummyDeviceId::ODD,
+    DeviceType::ODD,
+    7_GiB,  // rough maximum
+    0_GiB,  // read-only FS, so no free space
     u"Dummy ODD",
 };
 static const DummyDeviceInfo* dummy_device_infos_[] = {
     &dummy_hdd_device_info_,
     &dummy_odd_device_info_,
 };
-#undef ONE_GB
 
 const DummyDeviceInfo* GetDummyDeviceInfo(uint32_t device_id) {
   const auto& begin = std::begin(dummy_device_infos_);
