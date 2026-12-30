@@ -40,9 +40,19 @@ std::filesystem::path to_path(const std::u16string_view source) {
 namespace filesystem {
 
 std::filesystem::path GetExecutablePath() {
-  wchar_t* path;
-  auto error = _get_wpgmptr(&path);
-  return !error ? std::filesystem::path(path) : std::filesystem::path();
+  // Not _get_wpgmptr, which needs a wide character entry point.
+  std::wstring path(MAX_PATH, L'\0');
+
+  while (true) {
+    DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+
+    if (length < path.size()) {
+      path.resize(length);
+      return path;
+    }
+
+    path.resize(path.size() * 2);
+  }
 }
 
 std::filesystem::path GetExecutableFolder() {
