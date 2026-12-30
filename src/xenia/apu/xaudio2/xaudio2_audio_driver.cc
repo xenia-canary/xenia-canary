@@ -22,26 +22,37 @@ namespace xe {
 namespace apu {
 namespace xaudio2 {
 
+class XAudio2AudioDriver::EngineCallback : public api::IXAudio2EngineCallback {
+ public:
+  explicit EngineCallback(XAudio2AudioDriver& driver) : driver_(driver) {}
+  ~EngineCallback() = default;
+
+  void OnProcessingPassStart() noexcept override {}
+  void OnProcessingPassEnd() noexcept override {}
+  void OnCriticalError(HRESULT error) noexcept override {
+    driver_.OnDeviceLost(error);
+  }
+
+ private:
+  XAudio2AudioDriver& driver_;
+};
+
 class XAudio2AudioDriver::VoiceCallback : public api::IXAudio2VoiceCallback {
  public:
-  explicit VoiceCallback(xe::threading::Semaphore* semaphore)
-      : semaphore_(semaphore) {}
+  explicit VoiceCallback(XAudio2AudioDriver& driver) : driver_(driver) {}
   ~VoiceCallback() = default;
 
   void OnStreamEnd() noexcept override {}
   void OnVoiceProcessingPassEnd() noexcept override {}
   void OnVoiceProcessingPassStart(uint32_t samples_required) noexcept override {
   }
-  void OnBufferEnd(void* context) noexcept override {
-    auto ret = semaphore_->Release(1, nullptr);
-    assert_true(ret);
-  }
+  void OnBufferEnd(void* context) noexcept override { driver_.OnFrameDone(); }
   void OnBufferStart(void* context) noexcept override {}
   void OnLoopEnd(void* context) noexcept override {}
   void OnVoiceError(void* context, HRESULT result) noexcept override {}
 
  private:
-  xe::threading::Semaphore* semaphore_ = nullptr;
+  XAudio2AudioDriver& driver_;
 };
 
 XAudio2AudioDriver::XAudio2AudioDriver(xe::threading::Semaphore* semaphore,
@@ -69,7 +80,8 @@ XAudio2AudioDriver::XAudio2AudioDriver(xe::threading::Semaphore* semaphore,
 XAudio2AudioDriver::~XAudio2AudioDriver() = default;
 
 bool XAudio2AudioDriver::Initialize() {
-  voice_callback_ = new VoiceCallback(semaphore_);
+  engine_callback_ = new EngineCallback(*this);
+  voice_callback_ = new VoiceCallback(*this);
 
   // Load the XAudio2 DLL dynamically. Needed both for 2.7 and for
   // differentiating between 2.8 and later versions. Windows 8.1 SDK references
@@ -144,6 +156,13 @@ bool XAudio2AudioDriver::InitializeObjects(Objects& objects) {
   config.LogFileline = true;
   objects.audio->SetDebugConfiguration(&config);
 
+  hr = objects.audio->RegisterForCallbacks(engine_callback_);
+  if (FAILED(hr)) {
+    XELOGE("IXAudio2::RegisterForCallbacks failed with 0x{:08X}", hr);
+    ShutdownObjects(objects);
+    return false;
+  }
+
   hr = objects.audio->CreateMasteringVoice(&objects.mastering_voice);
   if (FAILED(hr)) {
     XELOGE("IXAudio2::CreateMasteringVoice failed with 0x{:08X}", hr);
@@ -203,8 +222,53 @@ bool XAudio2AudioDriver::InitializeObjects(Objects& objects) {
   return true;
 }
 
+void XAudio2AudioDriver::OnFrameDone() {
+  std::lock_guard<std::mutex> lock(frames_mutex_);
+  if (silent_driver_) {
+    // OnDeviceLost has already handed over this frame.
+    return;
+  }
+  --frames_pending_;
+  auto ret = semaphore_->Release(1, nullptr);
+  assert_true(ret);
+}
+
+void XAudio2AudioDriver::OnDeviceLost(HRESULT error) {
+  std::lock_guard<std::mutex> lock(frames_mutex_);
+  if (silent_driver_) {
+    return;
+  }
+  XELOGE("XAudio2 output device lost with 0x{:08X}; continuing silently",
+         static_cast<uint32_t>(error));
+  silent_driver_ = std::make_unique<PacingAudioDriver>(
+      semaphore_, frame_frequency_, channel_samples_);
+  if (!silent_driver_->Initialize()) {
+    XELOGE("Failed to start the silent driver");
+  }
+  if (paused_) {
+    silent_driver_->Pause();
+  }
+  // XAudio2 will not call OnBufferEnd for the frames it still has. Without
+  // their slots, nothing would be submitted anymore, and the guest would wait
+  // for its audio callback forever.
+  for (; frames_pending_; --frames_pending_) {
+    silent_driver_->SubmitFrame(nullptr);
+  }
+}
+
 void XAudio2AudioDriver::SubmitFrame(float* frame) {
   HRESULT hr;
+
+  {
+    std::lock_guard<std::mutex> lock(frames_mutex_);
+    if (silent_driver_) {
+      silent_driver_->SubmitFrame(frame);
+      return;
+    }
+    // Count the frame first as it may be done before SubmitSourceBuffer
+    // returns.
+    ++frames_pending_;
+  }
 
   api::XAUDIO2_VOICE_STATE state;
   if (api_minor_version_ >= 8) {
@@ -242,6 +306,7 @@ void XAudio2AudioDriver::SubmitFrame(float* frame) {
   }
   if (FAILED(hr)) {
     XELOGE("SubmitSourceBuffer failed with 0x{:08X}", hr);
+    OnFrameDone();
     return;
   }
 
@@ -258,6 +323,13 @@ void XAudio2AudioDriver::SubmitFrame(float* frame) {
 }
 
 void XAudio2AudioDriver::Pause() {
+  {
+    std::lock_guard<std::mutex> lock(frames_mutex_);
+    paused_ = true;
+    if (silent_driver_) {
+      silent_driver_->Pause();
+    }
+  }
   if (api_minor_version_ >= 8) {
     objects_.api_2_8.pcm_voice->Stop();
   } else {
@@ -266,6 +338,13 @@ void XAudio2AudioDriver::Pause() {
 }
 
 void XAudio2AudioDriver::Resume() {
+  {
+    std::lock_guard<std::mutex> lock(frames_mutex_);
+    paused_ = false;
+    if (silent_driver_) {
+      silent_driver_->Resume();
+    }
+  }
   if (api_minor_version_ >= 8) {
     objects_.api_2_8.pcm_voice->Start();
   } else {
@@ -307,6 +386,17 @@ void XAudio2AudioDriver::Shutdown() {
     delete voice_callback_;
     voice_callback_ = nullptr;
   }
+  if (engine_callback_) {
+    delete engine_callback_;
+    engine_callback_ = nullptr;
+  }
+
+  // XAudio2 has been released, so there are no more callbacks.
+  if (silent_driver_) {
+    silent_driver_->Shutdown();
+    silent_driver_.reset();
+  }
+  frames_pending_ = 0;
 }
 
 template <typename Objects>
