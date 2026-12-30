@@ -166,6 +166,15 @@ bool Win32FilePicker::Show(Window* parent_window) {
     return false;
   }
 
+  if (!initial_directory().empty()) {
+    Microsoft::WRL::ComPtr<IShellItem> folder;
+
+    if (SUCCEEDED(SHCreateItemFromParsingName(
+            initial_directory().c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
+      file_dialog->SetFolder(folder.Get());
+    }
+  }
+
   DWORD flags;
   hr = file_dialog->GetOptions(&flags);
   if (!SUCCEEDED(hr)) {

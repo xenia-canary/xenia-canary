@@ -50,6 +50,13 @@ class FilePicker {
   const std::string& title() const { return title_; }
   void set_title(std::string title) { title_ = std::move(title); }
 
+  const std::filesystem::path& initial_directory() const {
+    return initial_directory_;
+  }
+  void set_initial_directory(std::filesystem::path initial_directory) {
+    initial_directory_ = std::move(initial_directory);
+  }
+
   const std::string& default_extension() const { return default_extension_; }
   void set_default_extension(std::string default_extension) {
     default_extension_ = std::move(default_extension);
@@ -86,6 +93,7 @@ class FilePicker {
   Mode mode_;
   Type type_;
   std::string title_;
+  std::filesystem::path initial_directory_;
   std::string default_extension_;
   std::string file_name_;
   std::vector<std::pair<std::string, std::string>> extensions_;

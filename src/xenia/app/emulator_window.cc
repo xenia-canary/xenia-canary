@@ -1313,6 +1313,12 @@ void EmulatorWindow::FileOpen() {
   file_picker->set_type(ui::FilePicker::Type::kFile);
   file_picker->set_multi_selection(false);
   file_picker->set_title("Select Content Package");
+
+  if (!recently_launched_titles_.empty()) {
+    file_picker->set_initial_directory(
+        recently_launched_titles_.front().path_to_file.parent_path());
+  }
+
   file_picker->set_extensions({
       {"Supported Files", "*.iso;*.xex;*.zar;*.*"},
       {"Disc Image (*.iso)", "*.iso"},
