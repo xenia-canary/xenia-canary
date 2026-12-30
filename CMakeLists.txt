@@ -156,6 +156,11 @@ if(MSVC)
   )
   # Windows manifest for executables is handled per-target
 
+  # Only Checked uses the debug runtime (/MDd), Debug uses the release one for
+  # heap performance.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY
+      "MultiThreaded$<$<CONFIG:Checked>:Debug>DLL")
+
   # --- Per-configuration MSVC flags ---
   # Checked
   string(APPEND CMAKE_C_FLAGS_CHECKED " /RTCsu /fsanitize=address")
@@ -163,9 +168,7 @@ if(MSVC)
   string(APPEND CMAKE_EXE_LINKER_FLAGS_CHECKED " /INCREMENTAL:NO")
   add_compile_definitions($<$<CONFIG:Checked>:DEBUG>)
 
-  # Debug: use release runtime (/MD) for heap performance
-  string(REPLACE "/MDd" "/MD" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
-  string(REPLACE "/MDd" "/MD" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+  # Debug
   add_compile_definitions($<$<CONFIG:Debug>:DEBUG>)
   add_compile_definitions($<$<CONFIG:Debug>:_NO_DEBUG_HEAP=1>)
 
