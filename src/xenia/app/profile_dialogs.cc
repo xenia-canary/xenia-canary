@@ -37,10 +37,8 @@ void NoProfileDialog::OnDraw(ImGuiIO& io) {
     return;
   }
 
-  const auto window_position =
-      ImVec2(GetIO().DisplaySize.x * 0.35f, GetIO().DisplaySize.y * 0.4f);
-
-  ImGui::SetNextWindowPos(window_position, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(),
+                          ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
   ImGui::SetNextWindowBgAlpha(1.0f);
 
   bool dialog_open = true;
