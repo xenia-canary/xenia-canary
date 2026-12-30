@@ -34,6 +34,15 @@ std::unique_ptr<MenuItem> MenuItem::Create(Type type, const std::string& text,
   return UIFactory::Get().MakeMenuItem(type, text, hotkey, std::move(callback));
 }
 
+std::unique_ptr<MenuItem> MenuItem::CreateToggle(
+    const std::string& text, const std::string& hotkey,
+    std::function<void()> callback, std::function<bool()> is_checked) {
+  auto item =
+      MenuItem::Create(Type::kString, text, hotkey, std::move(callback));
+  item->is_checked_ = std::move(is_checked);
+  return item;
+}
+
 MenuItem::MenuItem(Type type, const std::string& text,
                    const std::string& hotkey, std::function<void()> callback)
     : type_(type),

@@ -343,6 +343,7 @@ class Presenter {
 
   // Turns the frame rate overlay on or off in the global config.
   static void ToggleFrameRateOverlay();
+  static bool IsFrameRateOverlayEnabled();
 
  protected:
   enum class PaintResult {

@@ -40,6 +40,9 @@ class MenuItem {
   static std::unique_ptr<MenuItem> Create(Type type, const std::string& text,
                                           const std::string& hotkey,
                                           std::function<void()> callback);
+  static std::unique_ptr<MenuItem> CreateToggle(
+      const std::string& text, const std::string& hotkey,
+      std::function<void()> callback, std::function<bool()> is_checked);
 
   virtual ~MenuItem();
 
@@ -47,6 +50,8 @@ class MenuItem {
   Type type() { return type_; }
   const std::string& text() { return text_; }
   const std::string& hotkey() { return hotkey_; }
+  bool is_toggle() const { return is_checked_ != nullptr; }
+  bool is_checked() const { return is_checked_ && is_checked_(); }
 
   // If the menu is currently attached to a Window, changes to it (such as the
   // elements and the enabled / disabled state) may be not reflected
@@ -80,6 +85,7 @@ class MenuItem {
 
  private:
   std::function<void()> callback_;
+  std::function<bool()> is_checked_;
 };
 
 }  // namespace ui

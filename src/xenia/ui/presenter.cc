@@ -1080,6 +1080,8 @@ void Presenter::ToggleFrameRateOverlay() {
   OVERRIDE_bool(fps_overlay, !cvars::fps_overlay);
 }
 
+bool Presenter::IsFrameRateOverlayEnabled() { return cvars::fps_overlay; }
+
 const std::vector<Presenter::GuestOutputPaintFlow::ClearRectangle>&
 Presenter::LayOutFrameRateOverlay(uint32_t surface_width,
                                   uint32_t surface_height,

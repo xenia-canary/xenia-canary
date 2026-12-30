@@ -163,6 +163,7 @@ class Profiler {
  public:
   static bool is_enabled();
   static bool is_visible();
+  static bool is_paused();
 
   // Initializes the profiler. Call at startup.
   static void Initialize();

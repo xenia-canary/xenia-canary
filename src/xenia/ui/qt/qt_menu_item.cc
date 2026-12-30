@@ -29,6 +29,8 @@ QtMenuItem::QtMenuItem(Type type, const std::string& text,
       break;
     case Type::kPopup:
       menu_ = std::make_unique<QMenu>(label);
+      QObject::connect(menu_.get(), &QMenu::aboutToShow, menu_.get(),
+                       [this]() { UpdateChecks(); });
       break;
     case Type::kSeparator:
       action_ = std::make_unique<QAction>();
@@ -88,8 +90,22 @@ bool QtMenuItem::SelectByHotkey(const QKeySequence& pressed_hotkey) const {
 void QtMenuItem::OnChildAdded(MenuItem* child_item) {
   QAction* child_action = static_cast<const QtMenuItem*>(child_item)->action();
 
+  if (child_item->is_toggle()) {
+    child_action->setCheckable(true);
+  }
+
   if (menu_ && child_action) {
     menu_->addAction(child_action);
+  }
+}
+
+void QtMenuItem::UpdateChecks() {
+  for (const MenuItemPtr& child_item : children_) {
+    if (child_item->is_toggle()) {
+      static_cast<const QtMenuItem*>(child_item.get())
+          ->action()
+          ->setChecked(child_item->is_checked());
+    }
   }
 }
 
