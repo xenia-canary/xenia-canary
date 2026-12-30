@@ -95,7 +95,7 @@ endfunction()
 
 # xe_use_qt_ui(target)
 #
-# Makes an executable start with Qt instead of the platform's own windows.
+# Adds the Qt entry point to an executable with a user interface.
 function(xe_use_qt_ui target)
   target_sources(${target} PRIVATE
     ${PROJECT_SOURCE_DIR}/src/xenia/ui/qt/qt_windowed_app_main.cc)
@@ -105,6 +105,7 @@ function(xe_use_qt_ui target)
     add_custom_command(TARGET ${target} POST_BUILD
       COMMAND Qt6::windeployqt --no-translations --no-opengl-sw
         --no-system-d3d-compiler --no-system-dxc-compiler --no-compiler-runtime
+        --no-network --skip-plugin-types generic,imageformats,networkinformation,tls
         --verbose 0 "$<TARGET_FILE:${target}>"
       VERBATIM)
   endif()

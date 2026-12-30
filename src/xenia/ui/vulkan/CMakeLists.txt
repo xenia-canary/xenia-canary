@@ -15,15 +15,7 @@ if(XENIA_BUILD_MISC)
   if(WIN32)
     set_target_properties(xenia-ui-window-vulkan-demo PROPERTIES WIN32_EXECUTABLE TRUE)
   endif()
-  if(XENIA_BUILD_QT)
-    xe_use_qt_ui(xenia-ui-window-vulkan-demo)
-  elseif(WIN32)
-    target_sources(xenia-ui-window-vulkan-demo PRIVATE
-      ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_win.cc)
-  else()
-    target_sources(xenia-ui-window-vulkan-demo PRIVATE
-      ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_posix.cc)
-  endif()
+  xe_use_qt_ui(xenia-ui-window-vulkan-demo)
   target_sources(xenia-ui-window-vulkan-demo PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../window_demo.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/vulkan_window_demo.cc

@@ -37,7 +37,6 @@ message(STATUS "Target architecture: XE_TARGET_AARCH64=${XE_TARGET_AARCH64} XE_T
 option(XENIA_BUILD_TESTS "Build test suites" OFF)
 option(XENIA_BUILD_MISC "Build misc subprojects (trace viewers, shader compiler, vfs-dump, demos)" OFF)
 option(XENIA_ENABLE_GPU_TRACE "Enable GPU trace capture in Release" OFF)
-option(XENIA_BUILD_QT "Build the Qt user interface (work in progress)" OFF)
 
 if(XENIA_ENABLE_GPU_TRACE)
   add_compile_definitions(XE_OPTION_GPU_TRACE=1)
@@ -346,15 +345,27 @@ endif()
 # ==============================================================================
 # Qt
 # ==============================================================================
-if(XENIA_BUILD_QT)
+if(NOT ANDROID)
   if(MSVC)
     # Match the runtime library. Qt's tools may only exist as release.
     set(CMAKE_MAP_IMPORTED_CONFIG_CHECKED Debug Release RelWithDebInfo)
     set(CMAKE_MAP_IMPORTED_CONFIG_DEBUG Release RelWithDebInfo)
     set(CMAKE_MAP_IMPORTED_CONFIG_RELEASE Release RelWithDebInfo)
   endif()
-  # Point CMAKE_PREFIX_PATH to Qt if it isn't found.
-  find_package(Qt6 6.10 REQUIRED COMPONENTS Widgets)
+  if(WIN32)
+    if(XE_TARGET_AARCH64)
+      file(GLOB _qt_paths "C:/Qt/6.*/msvc*_arm64")
+    else()
+      file(GLOB _qt_paths "C:/Qt/6.*/msvc*_64")
+    endif()
+    list(SORT _qt_paths COMPARE NATURAL ORDER DESCENDING)
+  endif()
+  find_package(Qt6 6.10 QUIET COMPONENTS Widgets PATHS ${_qt_paths})
+  if(NOT Qt6_FOUND)
+    message(FATAL_ERROR
+      "Qt 6.10 or newer wasn't found. Install it as described in "
+      "docs/building.md, or set CMAKE_PREFIX_PATH to its folder.")
+  endif()
 endif()
 
 # ==============================================================================

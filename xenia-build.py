@@ -633,6 +633,7 @@ LINUX_DEPENDENCIES = {
     "apt-get": [
         "build-essential", "pkg-config", "cmake", "ninja-build",
         "libc++-dev", "libc++abi-dev", "libgtk-3-dev", "liblz4-dev",
+        "qt6-base-dev",
         "libudev-dev", "libasound2-dev", "libpulse-dev", "libpipewire-0.3-dev",
         "libvulkan-dev", "libx11-xcb-dev", "libxcb1-dev", "libfontconfig-dev",
         "mesa-vulkan-drivers", "spirv-tools", "glslang-tools",
@@ -641,6 +642,7 @@ LINUX_DEPENDENCIES = {
         "gcc-c++", "make", "pkgconf-pkg-config", "cmake", "ninja-build",
         "clang", "lld", "llvm", "compiler-rt", "clang-tools-extra",
         "libcxx-devel", "libcxxabi-devel", "gtk3-devel", "lz4-devel",
+        "qt6-qtbase-devel",
         "systemd-devel", "alsa-lib-devel", "pulseaudio-libs-devel",
         "pipewire-devel", "vulkan-loader-devel", "libX11-devel",
         "libxcb-devel", "fontconfig-devel",
@@ -649,7 +651,7 @@ LINUX_DEPENDENCIES = {
     "pacman": [
         "base-devel", "pkgconf", "cmake", "ninja",
         "clang", "lld", "llvm", "compiler-rt",
-        "libc++", "gtk3", "lz4", "systemd-libs", "alsa-lib", "libpulse",
+        "libc++", "gtk3", "qt6-base", "lz4", "systemd-libs", "alsa-lib", "libpulse",
         "pipewire", "vulkan-icd-loader", "vulkan-headers", "libx11", "libxcb",
         "fontconfig", "spirv-tools", "glslang",
     ],

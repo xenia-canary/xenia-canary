@@ -17,12 +17,8 @@ if(XENIA_BUILD_MISC)
   )
   if(WIN32)
     set_target_properties(xenia-gpu-vulkan-trace-viewer PROPERTIES WIN32_EXECUTABLE TRUE)
-    target_sources(xenia-gpu-vulkan-trace-viewer PRIVATE
-      ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_win.cc)
-  else()
-    target_sources(xenia-gpu-vulkan-trace-viewer PRIVATE
-      ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_posix.cc)
   endif()
+  xe_use_qt_ui(xenia-gpu-vulkan-trace-viewer)
   target_include_directories(xenia-gpu-vulkan-trace-viewer PRIVATE
     ${PROJECT_SOURCE_DIR}/third_party/Vulkan-Headers/include
     ${PROJECT_SOURCE_DIR}/third_party/glslang

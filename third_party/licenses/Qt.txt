@@ -1,0 +1,7 @@
+This program uses the Qt Toolkit (https://www.qt.io), which is
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+Qt is used under the terms of the GNU Lesser General Public License version 3.
+See LGPL-3.0.txt, and GPL-3.0.txt, which it is based on. The Qt libraries are
+unmodified, linked dynamically and may be replaced with other compatible
+versions.

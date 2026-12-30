@@ -18,6 +18,10 @@ drivers.
   * Ensure Python is in PATH.
 * [Vulkan SDK](https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe)
   * The build script will automatically detect it if installed at `C:\VulkanSDK`
+* [Qt 6.10 or later](https://www.qt.io/download-qt-installer-oss)
+  * Only the "MSVC 2022 64-bit" component is needed.
+  * The build finds it if it's installed at `C:\Qt`. Otherwise, set the
+    `CMAKE_PREFIX_PATH` environment variable to its `msvc2022_64` folder.
 
 ```
 git clone https://github.com/xenia-canary/xenia-canary.git
@@ -177,8 +181,12 @@ of them are missing through apt-get, dnf or pacman. Pass `--skip-deps` to
 skip this. To install them by hand on an Ubuntu system:
 
 ```sh
-sudo apt-get install build-essential pkg-config cmake ninja-build mesa-vulkan-drivers libc++-dev libc++abi-dev libgtk-3-dev liblz4-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev spirv-tools glslang-tools clang-20 lld-20 llvm-20
+sudo apt-get install build-essential pkg-config cmake ninja-build mesa-vulkan-drivers libc++-dev libc++abi-dev libgtk-3-dev qt6-base-dev liblz4-dev libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev spirv-tools glslang-tools clang-20 lld-20 llvm-20
 ```
+
+Qt 6.10 or later is needed. If your distribution has an older version, install
+it with the [Qt installer](https://www.qt.io/download-qt-installer-oss) and set
+the `CMAKE_PREFIX_PATH` environment variable to its `gcc_64` folder.
 
 SDL3 is taken from the system when it is installed (`libsdl3-dev`, Ubuntu 25.04
 or newer), and built from `third_party/SDL3` otherwise. That build needs the

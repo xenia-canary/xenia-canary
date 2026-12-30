@@ -15,6 +15,8 @@ on:
 env:
   # Pinned so the cache below refreshes whenever this is bumped.
   LINUXDEPLOY_VERSION: 1-alpha-20251107-1
+  LINUXDEPLOY_QT_VERSION: 1-alpha-20250213-1
+  QT_VERSION: 6.10.2
 
 jobs:
   build:
@@ -39,7 +41,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/linuxdeploy
-          key: ${{ runner.os }}-linuxdeploy-${{ env.LINUXDEPLOY_VERSION }}
+          key: ${{ runner.os }}-linuxdeploy-${{ env.LINUXDEPLOY_VERSION }}-qt-${{ env.LINUXDEPLOY_QT_VERSION }}
 
       - name: Setup build environment
         run: |-
@@ -65,9 +67,17 @@ jobs:
           if [ "${{ steps.cache-linuxdeploy.outputs.cache-hit }}" != "true" ]; then
             mkdir -p ~/linuxdeploy
             wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_VERSION}/linuxdeploy-x86_64.AppImage -O ~/linuxdeploy/linuxdeploy
-            chmod +x ~/linuxdeploy/linuxdeploy
+            wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/${LINUXDEPLOY_QT_VERSION}/linuxdeploy-plugin-qt-x86_64.AppImage -O ~/linuxdeploy/linuxdeploy-plugin-qt
+            chmod +x ~/linuxdeploy/linuxdeploy ~/linuxdeploy/linuxdeploy-plugin-qt
           fi
           echo "${HOME}/linuxdeploy" >> $GITHUB_PATH
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: linux_gcc_64
+          cache: true
 
       - name: Install Vulkan SDK
         run: |-
@@ -117,6 +127,7 @@ jobs:
           LDFLAGS: -static-libstdc++
         run: |-
           ./xenia-build.py build --config=Release \
+            --cmake-define CMAKE_PREFIX_PATH=${QT_ROOT_DIR} \
             --cmake-define CMAKE_C_COMPILER_LAUNCHER=ccache \
             --cmake-define CMAKE_CXX_COMPILER_LAUNCHER=ccache \
             --cmake-define XE_THINLTO_CACHE_DIR=${HOME}/thinlto-cache
@@ -157,14 +168,24 @@ jobs:
           # Copy any extra runtime data directories alongside the binary
           find build/bin/Linux/Release -maxdepth 1 -type d ! -name Release -exec cp -r {} ${APPDIR}/usr/bin/ \;
 
+          mkdir -p ${APPDIR}/usr/share/doc/xenia_canary
+          cp -r LICENSE third_party/licenses ${APPDIR}/usr/share/doc/xenia_canary/
+          printf '\nVersion %s, source code: %s\n' "$QT_VERSION" \
+            "https://download.qt.io/archive/qt/${QT_VERSION%.*}/${QT_VERSION}/" \
+            >> ${APPDIR}/usr/share/doc/xenia_canary/licenses/Qt.txt
+
           artifact=xenia_canary_linux.AppImage
           export LDAI_OUTPUT=$artifact
 
           # Build AppImage with linuxdeploy (requires absolute paths)
+          export QMAKE=${QT_ROOT_DIR}/bin/qmake
+          # For the native file picker and dark mode.
+          export DEPLOY_PLATFORM_THEMES=1
           linuxdeploy --appdir $APPDIR \
             --executable $binary \
             --desktop-file ${GITHUB_WORKSPACE}/assets/xenia_canary.desktop \
             --icon-file ${GITHUB_WORKSPACE}/assets/icon/256.png \
+            --plugin qt \
             --output appimage
 
           if [ ! -f "$artifact" ]; then
