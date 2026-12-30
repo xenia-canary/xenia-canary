@@ -288,6 +288,7 @@ class EmulatorWindow {
                                 std::string title_name);
 
   void ClearDialogs();
+  void UpdateCursorVisibility();
 
   void OnFrameRateUpdated();
   void ToggleFrameRateOverlay();

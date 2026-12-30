@@ -1313,6 +1313,7 @@ void EmulatorWindow::FileClose() {
   emulator_->TerminateTitle();
   ClearLoaderData();
   UpdateTitle();
+  UpdateCursorVisibility();
 }
 
 void EmulatorWindow::ExitToDashboard() {
@@ -1682,7 +1683,18 @@ void EmulatorWindow::SetFullscreen(bool fullscreen_) {
   OVERRIDE_bool(fullscreen, fullscreen_);
 
   window_->SetFullscreen(fullscreen_);
-  window_->SetCursorVisibility(fullscreen_
+
+  if (fullscreen_) {
+    // Setting auto-hide again would do nothing, so reset it first.
+    window_->SetCursorVisibility(ui::Window::CursorVisibility::kVisible);
+  }
+
+  UpdateCursorVisibility();
+}
+
+void EmulatorWindow::UpdateCursorVisibility() {
+  window_->SetCursorVisibility(window_->IsFullscreen() ||
+                                       emulator_->is_title_open()
                                    ? ui::Window::CursorVisibility::kAutoHidden
                                    : ui::Window::CursorVisibility::kVisible);
 }
@@ -2370,6 +2382,7 @@ xe::X_STATUS EmulatorWindow::RunTitle(
   }
 
   auto result = emulator_->LaunchPath(abs_path);
+  UpdateCursorVisibility();
 
   disable_hotkeys_ = false;
 
@@ -2415,6 +2428,7 @@ xe::X_STATUS EmulatorWindow::LaunchNextTitle() {
   if (result != X_STATUS_SUCCESS) {
     ClearLoaderData();
     UpdateTitle();
+    UpdateCursorVisibility();
     XELOGE("Failed to launch {} requested by the title: {:08X}",
            xe::path_to_utf8(host_path), result);
     new xe::ui::HostNotificationWindow(
