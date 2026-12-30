@@ -997,7 +997,7 @@ void ImGuiDrawer::OnKey(KeyEvent& e, bool is_down) {
     io.AddKeyEvent(*imGuiKey, is_down);
   }
   switch (virtual_key) {
-    // Windows only reports the generic keys, GTK the left and right ones.
+    // Windows only reports the generic keys, Linux the left and right ones.
     case VirtualKey::kShift:
     case VirtualKey::kLShift:
     case VirtualKey::kRShift:

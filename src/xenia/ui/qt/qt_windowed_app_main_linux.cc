@@ -24,7 +24,7 @@ namespace ui {
 void PrepareForQApplication() {
   qputenv("QT_QPA_PLATFORM", "xcb");
 
-  // The window class and the file name in desktop_entry_gtk.cc, so that
+  // The window class and the file name in desktop_entry_linux.cc, so that
   // desktops find the icon.
   QApplication::setApplicationName("xenia_canary");
   QApplication::setDesktopFileName("xenia_canary-window");

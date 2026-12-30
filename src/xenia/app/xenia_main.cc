@@ -35,7 +35,7 @@
 #include "xenia/vfs/devices/host_path_device.h"
 
 #if XE_PLATFORM_LINUX
-#include "xenia/ui/desktop_entry_gtk.h"
+#include "xenia/ui/desktop_entry_linux.h"
 #endif  // XE_PLATFORM_LINUX
 
 // Available audio systems:

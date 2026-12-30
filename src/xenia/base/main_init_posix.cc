@@ -10,11 +10,10 @@
 #include "xenia/base/platform.h"
 
 #if XE_ARCH_AMD64
-#include <gdk/gdk.h>
-#include <gtk/gtk.h>
-#include <xbyak/xbyak/xbyak_util.h>
+#include <cstdio>
+#include <cstdlib>
 
-#include "xenia/ui/window_gtk.h"
+#include <xbyak/xbyak/xbyak_util.h>
 
 class StartupCpuFeatureCheck {
  public:
@@ -30,12 +29,7 @@ class StartupCpuFeatureCheck {
     if (error_message == nullptr) {
       return;
     } else {
-      GtkDialogFlags flags = GTK_DIALOG_DESTROY_WITH_PARENT;
-      auto dialog =
-          gtk_message_dialog_new(nullptr, flags, GTK_MESSAGE_ERROR,
-                                 GTK_BUTTONS_CLOSE, "%s", error_message);
-      gtk_dialog_run(GTK_DIALOG(dialog));
-      gtk_widget_destroy(dialog);
+      std::fprintf(stderr, "%s\n", error_message);
       exit(1);
     }
   }

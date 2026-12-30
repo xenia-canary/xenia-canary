@@ -13,20 +13,19 @@
 #include <string>
 #include <vector>
 
-#include <gtk/gtk.h>
-
 #include "xenia/base/logging.h"
 #include "xenia/base/system.h"
 #include "xenia/base/threading.h"
 #include "xenia/ui/native_crash_dialog.h"
+#include "xenia/ui/ui_factory.h"
 #include "xenia/ui/window.h"
 #include "xenia/ui/windowed_app_context.h"
 
 namespace xe {
 namespace ui {
 
-// GTK may only be used on the UI thread, which may be blocked by whatever
-// crashed, so it isn't waited for indefinitely.
+// The clipboard may only be used on the UI thread, which may be blocked by
+// whatever crashed, so it isn't waited for indefinitely.
 static bool CallInUIThreadWithTimeout(WindowedAppContext& app_context,
                                       std::function<void()> function) {
   constexpr auto kTimeout = std::chrono::seconds(2);
@@ -56,9 +55,7 @@ bool ShowPlatformNativeCrashDialog(const CrashReport& report,
   std::string message = FormatNativeCrashDialogText(report);
   std::vector<std::string> buttons;
 
-  // GTK only serves the clipboard while Xenia is running, so the details are
-  // pasted while the dialog is still open. A clipboard manager may keep them
-  // after that, through gtk_clipboard_store.
+  // The clipboard is only served while the program is running.
   if (window) {
     message.append(
         "\nPaste the copied details before closing this dialog. They may be "
@@ -68,7 +65,7 @@ bool ShowPlatformNativeCrashDialog(const CrashReport& report,
 
   buttons.push_back("Close");
   const size_t close_button = buttons.size() - 1;
-  bool copied = false;
+  bool is_copied = false;
 
   while (true) {
     const int pressed =
@@ -86,20 +83,20 @@ bool ShowPlatformNativeCrashDialog(const CrashReport& report,
     // A message box closes on any button, so it's shown again after copying.
     const std::string text = FormatCrashReport(report);
 
-    if (CallInUIThreadWithTimeout(window->app_context(), [text]() {
-          gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
-                                 text.c_str(), -1);
+    if (!CallInUIThreadWithTimeout(window->app_context(), [text]() {
+          UIFactory::Get().SetClipboardText(text.c_str());
         })) {
-      copied = true;
-    } else {
       XELOGE("Copying the crash details timed out on the UI thread");
+      continue;
     }
+
+    is_copied = true;
   }
 
-  if (copied) {
-    CallInUIThreadWithTimeout(window->app_context(), []() {
-      gtk_clipboard_store(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
-    });
+  if (is_copied && !CallInUIThreadWithTimeout(window->app_context(), []() {
+        UIFactory::Get().StoreClipboard();
+      })) {
+    XELOGE("Storing the crash details timed out on the UI thread");
   }
 
   return true;

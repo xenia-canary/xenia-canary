@@ -1391,7 +1391,7 @@ bool Emulator::RestoreFromFile(const std::filesystem::path& path) {
 
 const std::filesystem::path Emulator::GetNewDiscPath(
     std::string window_message) {
-  // GTK only allows widgets to be built on the UI thread, and XamSwapDisc
+  // Qt only allows widgets to be built on the UI thread, and XamSwapDisc
   // calls this from a guest thread.
   ui::Window* window = display_window();
   if (window && !window->app_context().IsInUIThread()) {

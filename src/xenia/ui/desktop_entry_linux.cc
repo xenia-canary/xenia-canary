@@ -7,7 +7,7 @@
  ******************************************************************************
  */
 
-#include "xenia/ui/desktop_entry_gtk.h"
+#include "xenia/ui/desktop_entry_linux.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -15,9 +15,6 @@
 #include <iterator>
 #include <string>
 #include <string_view>
-
-#include <gdk/gdk.h>
-#include <glib.h>
 
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/cvar.h"
@@ -38,19 +35,22 @@ constexpr std::string_view kWindowClass = "xenia_canary";
 
 // Shell-quotes an Exec argument and doubles the % and \ escape characters.
 static std::string QuoteExecArgument(const std::string& argument) {
-  gchar* shell_quoted = g_shell_quote(argument.c_str());
-  std::string quoted;
+  std::string quoted = "'";
 
-  for (const gchar* c = shell_quoted; *c; ++c) {
-    if (*c == '%' || *c == '\\') {
-      quoted += *c;
+  for (const char c : argument) {
+    if (c == '\'') {
+      quoted += "'\\\\''";
+      continue;
     }
 
-    quoted += *c;
+    if (c == '%' || c == '\\') {
+      quoted += c;
+    }
+
+    quoted += c;
   }
 
-  g_free(shell_quoted);
-  return quoted;
+  return quoted + "'";
 }
 
 // Writes through a temporary file so desktops watching the folder never read
@@ -112,12 +112,6 @@ static const embedded_icon::Asset* FindLargestIcon() {
 }
 
 void InstallDesktopEntry() {
-  // GTK names the window class after argv[0], which is AppRun.wrapped in an
-  // AppImage.
-  const std::string window_class(kWindowClass);
-  g_set_prgname(window_class.c_str());
-  gdk_set_program_class(window_class.c_str());
-
   if (!cvars::desktop_entry) {
     return;
   }
@@ -132,6 +126,7 @@ void InstallDesktopEntry() {
     return;
   }
 
+  const std::string window_class(kWindowClass);
   const std::filesystem::path data_folder = xe::filesystem::GetUserFolder();
   const std::filesystem::path icon_path = data_folder / "icons" / "hicolor" /
                                           "256x256" / "apps" /

@@ -7,17 +7,17 @@
  ******************************************************************************
  */
 
-#ifndef XENIA_UI_DESKTOP_ENTRY_GTK_H_
-#define XENIA_UI_DESKTOP_ENTRY_GTK_H_
+#ifndef XENIA_UI_DESKTOP_ENTRY_LINUX_H_
+#define XENIA_UI_DESKTOP_ENTRY_LINUX_H_
 
 namespace xe {
 namespace ui {
 
-// Sets the window class and writes a hidden .desktop file and icon for it, so
-// GNOME shows Xenia's icon. Call on the UI thread before creating any window.
+// Writes a hidden .desktop file and icon for the window, so GNOME shows its
+// icon.
 void InstallDesktopEntry();
 
 }  // namespace ui
 }  // namespace xe
 
-#endif  // XENIA_UI_DESKTOP_ENTRY_GTK_H_
+#endif  // XENIA_UI_DESKTOP_ENTRY_LINUX_H_
