@@ -13,6 +13,8 @@
 #include <QGuiApplication>
 #include <QString>
 
+#include "xenia/base/platform.h"
+#include "xenia/ui/qt/qt_file_picker.h"
 #include "xenia/ui/qt/qt_menu_item.h"
 #include "xenia/ui/qt/qt_window.h"
 
@@ -37,7 +39,12 @@ class QtUIFactory final : public UIFactory {
   }
 
   std::unique_ptr<FilePicker> MakeFilePicker() const override {
+#if XE_PLATFORM_WIN32
+    // Unlike the one of Qt, it can select multiple directories.
     return CreatePlatformFilePicker();
+#else
+    return std::make_unique<QtFilePicker>();
+#endif
   }
 
   bool has_clipboard() const override { return true; }
