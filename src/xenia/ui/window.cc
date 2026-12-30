@@ -654,6 +654,16 @@ void Window::OnMouseDown(MouseEvent& e,
   }
 }
 
+void Window::OnMouseDoubleClick(
+    MouseEvent& e, WindowDestructionReceiver& destruction_receiver) {
+  PropagateEventThroughInputListeners(
+      [&e](auto listener) {
+        listener->OnMouseDoubleClick(e);
+        return e.is_handled();
+      },
+      destruction_receiver);
+}
+
 void Window::OnMouseMove(MouseEvent& e,
                          WindowDestructionReceiver& destruction_receiver) {
   PropagateEventThroughInputListeners(

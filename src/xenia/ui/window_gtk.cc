@@ -918,6 +918,7 @@ bool GTKWindow::HandleMouse(GdkEvent* event,
       y = motion_event->y;
     } break;
     case GDK_BUTTON_PRESS:
+    case GDK_2BUTTON_PRESS:
     case GDK_BUTTON_RELEASE: {
       auto button_event = reinterpret_cast<const GdkEventButton*>(event);
       switch (button_event->button) {
@@ -963,6 +964,9 @@ bool GTKWindow::HandleMouse(GdkEvent* event,
       break;
     case GDK_BUTTON_PRESS:
       OnMouseDown(e, destruction_receiver);
+      break;
+    case GDK_2BUTTON_PRESS:
+      OnMouseDoubleClick(e, destruction_receiver);
       break;
     case GDK_BUTTON_RELEASE:
       OnMouseUp(e, destruction_receiver);
@@ -1165,6 +1169,7 @@ gboolean GTKWindow::DrawingAreaEventHandler(GdkEvent* event) {
   switch (event->type) {
     case GDK_MOTION_NOTIFY:
     case GDK_BUTTON_PRESS:
+    case GDK_2BUTTON_PRESS:
     case GDK_BUTTON_RELEASE:
     case GDK_SCROLL: {
       WindowDestructionReceiver destruction_receiver(this);

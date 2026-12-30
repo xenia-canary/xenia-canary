@@ -46,6 +46,7 @@ class WindowInputListener {
   virtual void OnKeyChar(KeyEvent& e) {}
 
   virtual void OnMouseDown(MouseEvent& e) {}
+  virtual void OnMouseDoubleClick(MouseEvent& e) {}
   virtual void OnMouseMove(MouseEvent& e) {}
   virtual void OnMouseUp(MouseEvent& e) {}
   virtual void OnMouseWheel(MouseEvent& e) {}

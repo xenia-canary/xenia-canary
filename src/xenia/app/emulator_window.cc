@@ -326,8 +326,9 @@ void EmulatorWindow::EmulatorWindowListener::OnMouseDown(ui::MouseEvent& e) {
   emulator_window_.OnMouseDown(e);
 }
 
-void EmulatorWindow::EmulatorWindowListener::OnMouseUp(ui::MouseEvent& e) {
-  emulator_window_.OnMouseUp(e);
+void EmulatorWindow::EmulatorWindowListener::OnMouseDoubleClick(
+    ui::MouseEvent& e) {
+  emulator_window_.OnMouseDoubleClick(e);
 }
 
 void EmulatorWindow::EmulatorWindowListener::OnUsbDeviceChanged(
@@ -1169,17 +1170,18 @@ void EmulatorWindow::OnKeyDown(ui::KeyEvent& e) {
 }
 
 void EmulatorWindow::OnMouseDown(const ui::MouseEvent& e) {
-  if (imgui_drawer_->IsAnyDialogOpen()) {
-    return;
-  }
-
   if (e.button() == ui::MouseEvent::Button::kLeft) {
-    ToggleFullscreenOnDoubleClick();
+    was_click_on_game_ = is_click_on_game_;
+    is_click_on_game_ = !imgui_drawer_->IsAnyDialogOpen();
   }
 }
 
-void EmulatorWindow::OnMouseUp(const ui::MouseEvent& e) {
-  last_mouse_up = steady_clock::now();
+void EmulatorWindow::OnMouseDoubleClick(const ui::MouseEvent& e) {
+  // The first click may have closed a dialog.
+  if (e.button() == ui::MouseEvent::Button::kLeft && was_click_on_game_ &&
+      is_click_on_game_ && !cvars::disable_doubleclick_fullscreen) {
+    ToggleFullscreen();
+  }
 }
 
 void EmulatorWindow::TakeScreenshot() {
@@ -1265,36 +1267,6 @@ bool EmulatorWindow::SaveImage(const std::filesystem::path& filepath,
     return false;
   }
   return true;
-}
-
-void EmulatorWindow::ToggleFullscreenOnDoubleClick() {
-  if (cvars::disable_doubleclick_fullscreen) {
-    return;
-  }
-
-  // this function tests if user has double clicked.
-  // if double click was achieved the fullscreen gets toggled
-  const auto now = steady_clock::now();  // current mouse event time
-  constexpr int16_t mouse_down_max_threshold = 250;
-  constexpr int16_t mouse_up_max_threshold = 250;
-  constexpr int16_t mouse_up_down_max_delta = 100;
-  // max delta to prevent 'chaining' of double clicks with next mouse events
-
-  const auto last_mouse_down_delta = diff_in_ms(now, last_mouse_down);
-  if (last_mouse_down_delta >= mouse_down_max_threshold) {
-    last_mouse_down = now;
-    return;
-  }
-
-  const auto last_mouse_up_delta = diff_in_ms(now, last_mouse_up);
-  const auto mouse_event_deltas = diff_in_ms(last_mouse_up, last_mouse_down);
-  if (last_mouse_up_delta >= mouse_up_max_threshold) {
-    return;
-  }
-
-  if (mouse_event_deltas < mouse_up_down_max_delta) {
-    ToggleFullscreen();
-  }
 }
 
 void EmulatorWindow::FileDrop(const std::filesystem::path& path) {

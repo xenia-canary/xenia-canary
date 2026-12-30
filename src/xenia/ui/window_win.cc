@@ -77,7 +77,7 @@ bool Win32Window::OpenImpl() {
   if (!has_registered_class) {
     WNDCLASSEXW wcex;
     wcex.cbSize = sizeof(wcex);
-    wcex.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
+    wcex.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC | CS_DBLCLKS;
     wcex.lpfnWndProc = Win32Window::WndProcThunk;
     wcex.cbClsExtra = 0;
     wcex.cbWndExtra = 0;
@@ -913,18 +913,22 @@ bool Win32Window::HandleMouse(UINT message, WPARAM wParam, LPARAM lParam,
   int32_t scroll_y = 0;
   switch (message) {
     case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
     case WM_LBUTTONUP:
       button = MouseEvent::Button::kLeft;
       break;
     case WM_RBUTTONDOWN:
+    case WM_RBUTTONDBLCLK:
     case WM_RBUTTONUP:
       button = MouseEvent::Button::kRight;
       break;
     case WM_MBUTTONDOWN:
+    case WM_MBUTTONDBLCLK:
     case WM_MBUTTONUP:
       button = MouseEvent::Button::kMiddle;
       break;
     case WM_XBUTTONDOWN:
+    case WM_XBUTTONDBLCLK:
     case WM_XBUTTONUP:
       switch (GET_XBUTTON_WPARAM(wParam)) {
         case XBUTTON1:
@@ -961,6 +965,19 @@ bool Win32Window::HandleMouse(UINT message, WPARAM wParam, LPARAM lParam,
     case WM_XBUTTONDOWN:
       OnMouseDown(e, destruction_receiver);
       break;
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDBLCLK:
+    case WM_MBUTTONDBLCLK:
+    case WM_XBUTTONDBLCLK: {
+      OnMouseDown(e, destruction_receiver);
+
+      if (destruction_receiver.IsWindowDestroyed()) {
+        break;
+      }
+
+      MouseEvent double_click(this, button, client_pos.x, client_pos.y);
+      OnMouseDoubleClick(double_click, destruction_receiver);
+    } break;
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:
     case WM_MBUTTONUP:
