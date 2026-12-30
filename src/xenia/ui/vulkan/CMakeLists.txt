@@ -27,9 +27,16 @@ if(XENIA_BUILD_MISC)
   target_include_directories(xenia-ui-window-vulkan-demo PRIVATE
     ${PROJECT_SOURCE_DIR}/third_party/Vulkan-Headers/include
   )
+  # ImGui's controller support needs the kernel.
   target_link_libraries(xenia-ui-window-vulkan-demo PRIVATE
-    fmt imgui xenia-base xenia-ui xenia-ui-vulkan
+    xenia-apu xenia-apu-nop xenia-base xenia-core xenia-cpu
+    xenia-gpu xenia-hid xenia-hid-nop
+    xenia-kernel xenia-patcher xenia-ui xenia-ui-vulkan xenia-vfs
+    aes_128 capstone fmt imgui libavcodec libavutil mspack snappy xxhash
   )
+  if(XE_TARGET_X86_64)
+    target_link_libraries(xenia-ui-window-vulkan-demo PRIVATE xenia-cpu-backend-x64)
+  endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(xenia-ui-window-vulkan-demo PRIVATE X11 xcb X11-xcb)
   endif()

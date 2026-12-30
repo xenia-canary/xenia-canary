@@ -11,8 +11,15 @@ if(XENIA_BUILD_MISC)
     ${CMAKE_CURRENT_SOURCE_DIR}/d3d12_window_demo.cc
     ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_win.cc
   )
+  # ImGui's controller support needs the kernel.
   target_link_libraries(xenia-ui-window-d3d12-demo PRIVATE
-    fmt imgui xenia-base xenia-ui xenia-ui-d3d12
+    xenia-apu xenia-apu-nop xenia-base xenia-core xenia-cpu
+    xenia-gpu xenia-hid xenia-hid-nop
+    xenia-kernel xenia-patcher xenia-ui xenia-ui-d3d12 xenia-vfs
+    aes_128 capstone fmt imgui libavcodec libavutil mspack snappy xxhash
   )
+  if(XE_TARGET_X86_64)
+    target_link_libraries(xenia-ui-window-d3d12-demo PRIVATE xenia-cpu-backend-x64)
+  endif()
   xe_target_defaults(xenia-ui-window-d3d12-demo)
 endif()
