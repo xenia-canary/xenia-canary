@@ -9,6 +9,9 @@
 
 #include "xenia/kernel/xam/xam_content_device.h"
 
+#include <algorithm>
+
+#include "xenia/base/literals.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
 #include "xenia/kernel/kernel_state.h"
@@ -21,6 +24,10 @@
 namespace xe {
 namespace kernel {
 namespace xam {
+
+// 534E07DC refuses to save if the free space in KB overflows a signed 32-bit
+// integer. Just under 1 TiB, so the lower 32 bits in bytes stay positive too.
+static constexpr uint64_t kMaxReportedSpace = 1_TiB - 2_GiB - 4_KiB;
 
 // TODO(gibbed): real information.
 //
@@ -129,6 +136,21 @@ typedef struct {
 } X_CONTENT_DEVICE_DATA;
 static_assert_size(X_CONTENT_DEVICE_DATA, 0x50);
 
+static void SetDeviceSpace(X_CONTENT_DEVICE_DATA* device_data,
+                           const DummyDeviceInfo* device_info) {
+  uint64_t total_bytes = device_info->total_bytes;
+  uint64_t free_bytes = device_info->free_bytes;
+
+  if (device_info->device_type == DeviceType::HDD) {
+    const auto content_manager = kernel_state()->content_manager();
+    total_bytes = content_manager->GetContentTotalSpace();
+    free_bytes = content_manager->GetContentFreeSpace();
+  }
+
+  device_data->total_bytes = std::min(total_bytes, kMaxReportedSpace);
+  device_data->free_bytes = std::min(free_bytes, kMaxReportedSpace);
+}
+
 dword_result_t XamContentGetDeviceData_entry(
     dword_t device_id, pointer_t<X_CONTENT_DEVICE_DATA> device_data) {
   auto device_info = GetDummyDeviceInfo(device_id);
@@ -138,14 +160,7 @@ dword_result_t XamContentGetDeviceData_entry(
   device_data.Zero();
   device_data->device_id = static_cast<uint32_t>(device_info->device_id);
   device_data->device_type = static_cast<uint32_t>(device_info->device_type);
-  device_data->total_bytes =
-      device_info->device_type == DeviceType::HDD
-          ? kernel_state()->content_manager()->GetContentTotalSpace()
-          : device_info->total_bytes;
-  device_data->free_bytes =
-      device_info->device_type == DeviceType::HDD
-          ? kernel_state()->content_manager()->GetContentFreeSpace()
-          : device_info->free_bytes;
+  SetDeviceSpace(device_data, device_info);
   xe::string_util::copy_and_swap_truncating(
       device_data->name_chars, device_info->name,
       xe::countof(device_data->name_chars));
@@ -173,14 +188,7 @@ dword_result_t XamContentGetLocalizedDeviceData_entry(
   device_data.Zero();
   device_data->device_id = static_cast<uint32_t>(device_info->device_id);
   device_data->device_type = static_cast<uint32_t>(device_info->device_type);
-  device_data->total_bytes =
-      device_info->device_type == DeviceType::HDD
-          ? kernel_state()->content_manager()->GetContentTotalSpace()
-          : device_info->total_bytes;
-  device_data->free_bytes =
-      device_info->device_type == DeviceType::HDD
-          ? kernel_state()->content_manager()->GetContentFreeSpace()
-          : device_info->free_bytes;
+  SetDeviceSpace(device_data, device_info);
   // enforces name by device type
   const std::u16string_view device_name =
       XDeviceTypeMap.contains(device_info->device_type)
@@ -226,14 +234,7 @@ dword_result_t XamContentCreateDeviceEnumerator_entry(dword_t content_type,
       device_data->device_id = static_cast<uint32_t>(device_info->device_id);
       device_data->device_type =
           static_cast<uint32_t>(device_info->device_type);
-      device_data->total_bytes =
-          device_info->device_type == DeviceType::HDD
-              ? kernel_state()->content_manager()->GetContentTotalSpace()
-              : device_info->total_bytes;
-      device_data->free_bytes =
-          device_info->device_type == DeviceType::HDD
-              ? kernel_state()->content_manager()->GetContentFreeSpace()
-              : device_info->free_bytes;
+      SetDeviceSpace(device_data, device_info);
       xe::string_util::copy_and_swap_truncating(
           device_data->name_chars, device_info->name,
           xe::countof(device_data->name_chars));
