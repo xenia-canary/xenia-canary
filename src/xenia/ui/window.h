@@ -167,6 +167,10 @@ class Window {
 
   WindowedAppContext& app_context() const { return app_context_; }
 
+  // HWND on Windows. Null if not supported or if the window isn't open.
+  // Crash dialogs may call this from other threads.
+  virtual void* GetNativeHandle() const { return nullptr; }
+
   Phase phase() const { return phase_; }
   bool HasActualState() const {
     // kOpening - for internal use by the implementation.

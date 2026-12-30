@@ -34,9 +34,7 @@ class Win32Window : public Window {
               uint32_t desired_logical_width, uint32_t desired_logical_height);
   ~Win32Window() override;
 
-  // Will be null if the window hasn't been successfully opened yet, or has been
-  // closed.
-  HWND hwnd() const { return hwnd_; }
+  void* GetNativeHandle() const override { return hwnd_; }
 
   uint32_t GetMediumDpi() const override;
 

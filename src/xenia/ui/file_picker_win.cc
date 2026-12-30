@@ -11,7 +11,7 @@
 #include "xenia/base/platform_win.h"
 #include "xenia/base/string.h"
 #include "xenia/ui/file_picker.h"
-#include "xenia/ui/window_win.h"
+#include "xenia/ui/window.h"
 
 // Microsoft headers after platform_win.h.
 #include <wrl/client.h>
@@ -233,7 +233,7 @@ bool Win32FilePicker::Show(Window* parent_window) {
 
   // Show the dialog modally.
   hr = file_dialog->Show(
-      parent_window ? static_cast<const Win32Window*>(parent_window)->hwnd()
+      parent_window ? static_cast<HWND>(parent_window->GetNativeHandle())
                     : nullptr);
   file_dialog->Unadvise(cookie);
   if (!SUCCEEDED(hr)) {

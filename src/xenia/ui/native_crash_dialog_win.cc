@@ -15,7 +15,7 @@
 #include "xenia/base/platform_win.h"
 #include "xenia/base/string.h"
 #include "xenia/ui/native_crash_dialog.h"
-#include "xenia/ui/window_win.h"
+#include "xenia/ui/window.h"
 
 #include <commctrl.h>
 
@@ -169,7 +169,7 @@ bool ShowPlatformNativeCrashDialog(const CrashReport& report,
   state.report_text = xe::to_utf16(FormatCrashReport(report));
 
   if (window) {
-    state.center_over = static_cast<const Win32Window*>(window)->hwnd();
+    state.center_over = static_cast<HWND>(window->GetNativeHandle());
   }
 
   const TASKDIALOG_BUTTON buttons[] = {

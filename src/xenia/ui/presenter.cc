@@ -16,7 +16,7 @@
 #include "xenia/ui/window.h"
 
 #if XE_PLATFORM_WIN32
-#include "xenia/ui/window_win.h"
+#include "xenia/ui/surface_win.h"
 #endif
 
 // On Windows, InvalidateRect causes WM_PAINT to be sent quite quickly, so
@@ -1323,14 +1323,10 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(
   // of `window_`.
 #if XE_PLATFORM_WIN32
   HMONITOR surface_new_win32_monitor = nullptr;
-  if (surface_) {
-    HWND hwnd = static_cast<const Win32Window*>(window_)->hwnd();
-    // The HWND may be non-existent if the window has been closed and destroyed
-    // (the HWND, not the xe::ui::Window) already.
-    if (hwnd) {
-      surface_new_win32_monitor =
-          MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
-    }
+  if (surface_ && surface_->GetType() == Surface::kTypeIndex_Win32Hwnd) {
+    surface_new_win32_monitor = MonitorFromWindow(
+        static_cast<const Win32HwndSurface*>(surface_)->hwnd(),
+        MONITOR_DEFAULTTONULL);
   }
   if (old_monitor_potentially_disconnected ||
       surface_win32_monitor_ != surface_new_win32_monitor) {
