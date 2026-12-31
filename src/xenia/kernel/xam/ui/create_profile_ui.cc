@@ -7,6 +7,7 @@
  ******************************************************************************
  */
 
+#include "xenia/base/locale.h"
 #include "xenia/kernel/xam/ui/create_profile_ui.h"
 
 #include <algorithm>
@@ -20,7 +21,7 @@ namespace ui {
 
 void CreateProfileUI::OnDraw(ImGuiIO& io) {
   if (!create_profile_args_.dialog_open) {
-    ImGui::OpenPopup("Create Profile");
+    ImGui::OpenPopup(XE_LOCALIZE("Create Profile").c_str());
     create_profile_args_.dialog_open = true;
   }
 
@@ -51,7 +52,7 @@ bool xeDrawCreateProfile(xe::ui::ImGuiDrawer* imgui_drawer, Emulator* emulator,
   auto profile_manager =
       emulator->kernel_state()->xam_state()->profile_manager();
 
-  if (!ImGui::BeginPopupModal("Create Profile", &args.dialog_open,
+  if (!ImGui::BeginPopupModal(XE_LOCALIZE("Create Profile").c_str(), &args.dialog_open,
                               ImGuiWindowFlags_NoCollapse |
                                   ImGuiWindowFlags_AlwaysAutoResize |
                                   ImGuiWindowFlags_HorizontalScrollbar)) {
@@ -67,7 +68,7 @@ bool xeDrawCreateProfile(xe::ui::ImGuiDrawer* imgui_drawer, Emulator* emulator,
   const ImVec2 half_width_button =
       ImVec2((content_width - style.ItemSpacing.x) * 0.5f, 0.0f);
 
-  ImGui::TextUnformatted("Gamertag");
+  ImGui::TextUnformatted(XE_LOCALIZE("Gamertag:").c_str());
 
   ImGui::SetNextItemWidth(content_width);
   const bool enter_pressed = ImGui::InputTextWithHint(
@@ -92,11 +93,11 @@ bool xeDrawCreateProfile(xe::ui::ImGuiDrawer* imgui_drawer, Emulator* emulator,
   ImGui::Spacing();
 
   ImGui::BeginDisabled(!args.valid_gamertag);
-  const bool create_pressed = ImGui::Button("Create", half_width_button) ||
+  const bool create_pressed = ImGui::Button(XE_LOCALIZE("Create").c_str(), half_width_button) ||
                               (enter_pressed && args.valid_gamertag);
   ImGui::EndDisabled();
   ImGui::SameLine();
-  const bool cancel_pressed = ImGui::Button("Cancel", half_width_button);
+  const bool cancel_pressed = ImGui::Button(XE_LOCALIZE("Cancel").c_str(), half_width_button);
 
   if (create_pressed) {
     CreateProfileFromArgs(emulator, args);

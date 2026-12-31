@@ -7,6 +7,7 @@
  ******************************************************************************
  */
 
+#include "xenia/base/locale.h"
 #include "xenia/kernel/xam/ui/signin_ui.h"
 
 namespace xe {
@@ -21,7 +22,7 @@ SigninUI::SigninUI(xe::ui::ImGuiDrawer* imgui_drawer,
       profile_manager_(profile_manager),
       last_user_(last_used_slot),
       users_needed_(users_needed),
-      title_("Sign In") {}
+      title_(XE_LOCALIZE("Sign In")) {}
 
 void SigninUI::OnDraw(ImGuiIO& io) {
   if (!has_opened_) {
@@ -129,9 +130,9 @@ void SigninUI::OnDraw(ImGuiIO& io) {
 
     ImGui::Spacing();
 
-    if (ImGui::Button("Create Profile")) {
+    if (ImGui::Button(XE_LOCALIZE("Create Profile").c_str())) {
       create_profile_args_.dialog_open = true;
-      ImGui::OpenPopup("Create Profile");
+      ImGui::OpenPopup(XE_LOCALIZE("Create Profile").c_str());
     }
     ImGui::Spacing();
 
@@ -142,7 +143,7 @@ void SigninUI::OnDraw(ImGuiIO& io) {
       }
     }
 
-    if (ImGui::Button("OK")) {
+    if (ImGui::Button(XE_LOCALIZE("OK").c_str())) {
       std::map<uint8_t, uint64_t> profile_map;
       for (uint32_t i = 0; i < users_needed_; i++) {
         uint8_t slot = chosen_slots_[i];
@@ -158,7 +159,7 @@ void SigninUI::OnDraw(ImGuiIO& io) {
     }
     ImGui::SameLine();
 
-    if (ImGui::Button("Cancel")) {
+    if (ImGui::Button(XE_LOCALIZE("Cancel").c_str())) {
       ImGui::CloseCurrentPopup();
       Close();
     }
