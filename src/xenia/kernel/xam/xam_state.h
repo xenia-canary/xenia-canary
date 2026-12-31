@@ -27,7 +27,10 @@ class Emulator;
 namespace xe {
 namespace kernel {
 class KernelState;
-}
+namespace test {
+class KernelStateTest;
+}  // namespace test
+}  // namespace kernel
 }  // namespace xe
 
 namespace xe {
@@ -87,6 +90,11 @@ class XamState {
   uint32_t content_register_callback = 0;
 
  private:
+  // Kernel tests: only the UI state and its input filter. The managers and
+  // the guest data are not created; they need an Emulator.
+  explicit XamState(KernelState* kernel_state) : kernel_state_(kernel_state) {}
+  friend class test::KernelStateTest;
+
   void LoadOnlineSchema();
   void LoadLanguageLocaleFallback();
   void LoadLanguageTypefacePatch();
