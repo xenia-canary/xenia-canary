@@ -10,6 +10,7 @@
 #include "xenia/app/profile_dialogs.h"
 #include "xenia/base/png_utils.h"
 #include "xenia/base/system.h"
+#include "xenia/kernel/host_time_zone.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/xam_ui.h"
 #include "xenia/ui/file_picker.h"
@@ -138,41 +139,33 @@ void DrawResolutionCombobox(ImGuiIO& io,
 }
 
 void DrawTimezoneCombobox(ImGuiIO& io, kernel::XConfigData* xdata) {
-  const kernel::TimeZone current_tz = {
-      xdata->user.time_zone_bias, xdata->user.tz_std_name,
-      xdata->user.tz_dlt_name,    xdata->user.tz_std_date,
-      xdata->user.tz_dlt_date,    xdata->user.tz_std_bias,
-      xdata->user.tz_dlt_bias};
+  static const kernel::TimeZone host_tz = kernel::GetHostTimeZone();
+  const kernel::TimeZone current_tz = xdata->user.GetTimeZone();
 
-  size_t index = 0x19;  // Index of GMT+00
-
+  // The host's zone is only in the table if its rules are the same.
+  const char* current_name = "Custom";
   auto it = std::ranges::find(kernel::kTimezones, current_tz);
   if (it != kernel::kTimezones.cend()) {
-    index = std::distance(kernel::kTimezones.cbegin(), it);
+    current_name = it->name.c_str();
+  } else if (current_tz == host_tz) {
+    current_name = host_tz.name.c_str();
   }
 
   LabeledRow("Timezone");
-  if (ImGui::BeginCombo("##Timezone", kernel::kTimezones[index].name.c_str())) {
-    for (size_t i = 0; i < kernel::kTimezones.size(); ++i) {
-      const bool is_selected =
-          (kernel::kTimezones[i] == kernel::kTimezones[index]);
-
-      if (ImGui::Selectable(kernel::kTimezones[i].name.c_str(), is_selected)) {
-        index = i;
-
-        // Update timezone values
-        const auto& tz = kernel::kTimezones[index];
-        xdata->user.time_zone_bias = tz.timezone_bias;
-        memcpy(xdata->user.tz_std_name.data(), tz.tz_std_name.data(), 4);
-        memcpy(xdata->user.tz_dlt_name.data(), tz.tz_dlt_name.data(), 4);
-        memcpy(xdata->user.tz_std_date.data(), tz.tz_std_date.data(), 4);
-        memcpy(xdata->user.tz_dlt_date.data(), tz.tz_dlt_date.data(), 4);
-        xdata->user.tz_std_bias = tz.tz_std_bias;
-        xdata->user.tz_dlt_bias = tz.tz_dlt_bias;
+  if (ImGui::BeginCombo("##Timezone", current_name)) {
+    const auto draw_entry = [&](const kernel::TimeZone& tz) {
+      const bool is_selected = tz.name == current_name;
+      if (ImGui::Selectable(tz.name.c_str(), is_selected)) {
+        xdata->user.SetTimeZone(tz);
       }
       if (is_selected) {
         ImGui::SetItemDefaultFocus();
       }
+    };
+
+    draw_entry(host_tz);
+    for (const auto& tz : kernel::kTimezones) {
+      draw_entry(tz);
     }
     ImGui::EndCombo();
   }

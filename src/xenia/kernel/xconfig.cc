@@ -15,6 +15,7 @@
 
 #include "xenia/base/byte_order.h"
 #include "xenia/base/string_util.h"
+#include "xenia/kernel/host_time_zone.h"
 #include "xenia/xbox.h"
 
 #include <ranges>
@@ -105,15 +106,8 @@ void XConfig::SetDefaults() {
   xconfig_data_.user.parental_control_game = NoGameRestrictions;
   xconfig_data_.user.music_volume = 0.7f;
 
-  const auto& tz = kTimezones[0x19];
-
-  xconfig_data_.user.time_zone_bias = tz.timezone_bias;
-  memcpy(xconfig_data_.user.tz_std_name.data(), tz.tz_std_name.data(), 4);
-  memcpy(xconfig_data_.user.tz_dlt_name.data(), tz.tz_dlt_name.data(), 4);
-  memcpy(xconfig_data_.user.tz_std_date.data(), tz.tz_std_date.data(), 4);
-  memcpy(xconfig_data_.user.tz_dlt_date.data(), tz.tz_dlt_date.data(), 4);
-  xconfig_data_.user.tz_std_bias = tz.tz_std_bias;
-  xconfig_data_.user.tz_dlt_bias = tz.tz_dlt_bias;
+  // The guest's system time is UTC. Titles use these to get the local time.
+  xconfig_data_.user.SetTimeZone(GetHostTimeZone());
 
   xe::string_util::copy_and_swap_truncating(
       xconfig_data_.iptv.service_provider_name.data(), u"Xenia TV",
