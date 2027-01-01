@@ -513,6 +513,11 @@ void KeyboardInputDriver::OnKey(ui::KeyEvent& e, bool is_down) {
   key.alt_pressed = e.is_alt_pressed();
   key.capital_pressed = e.is_capital_pressed();
 
+  // Otherwise, the window would also select the menu item with this hotkey.
+  if (IsPassthroughEnabled()) {
+    e.set_handled(true);
+  }
+
   auto global_lock = global_critical_region_.Acquire();
   key_events_.push_back(key);
 

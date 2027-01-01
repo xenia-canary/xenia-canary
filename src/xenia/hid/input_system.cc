@@ -181,6 +181,10 @@ X_RESULT InputSystem::GetKeystroke(uint32_t user_index, uint32_t flags,
   return any_connected ? X_ERROR_EMPTY : X_ERROR_DEVICE_NOT_CONNECTED;
 }
 
+bool InputSystem::IsKeyboardPassthroughEnabled() {
+  return !FilterDrivers(InputType::Keyboard).empty();
+}
+
 bool InputSystem::GetVibrationCvar() { return cvars::vibration; }
 
 void InputSystem::ToggleVibration() {

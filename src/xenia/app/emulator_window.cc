@@ -1089,6 +1089,15 @@ void EmulatorWindow::OnKeyDown(ui::KeyEvent& e) {
     return;
   }
 
+  // The game gets the hotkeys too with passthrough.
+  if (emulator_->is_title_open()) {
+    auto input_sys = emulator_->input_system();
+
+    if (input_sys && input_sys->IsKeyboardPassthroughEnabled()) {
+      return;
+    }
+  }
+
   switch (e.virtual_key()) {
     case ui::VirtualKey::kO: {
       if (!e.is_ctrl_pressed()) {
