@@ -51,6 +51,17 @@ class VulkanSharedMemory : public SharedMemory {
   // Inserts a pipeline barrier for the target usage, also ensuring consecutive
   // read-write accesses are ordered with each other.
   void Use(Usage usage, std::pair<uint32_t, uint32_t> written_range = {});
+  // Whether guest draw writes not yet made visible by a barrier overlap the
+  // range. Draws not accessing such writes don't need to be ordered with them.
+  bool AreGuestDrawWritesPending(uint32_t start, uint32_t length) const;
+  // Like Use(Usage::kGuestDrawReadWrite, written_range), but if the previous
+  // usage was a guest draw with memory export too, and the caller has checked
+  // with AreGuestDrawWritesPending that this draw doesn't read or write any of
+  // the memory written by such draws since the last barrier, defers the
+  // barrier until something accesses that memory, rather than inserting a
+  // barrier between every two draws with memory export.
+  void UseGuestDrawReadWriteUnordered(
+      std::pair<uint32_t, uint32_t> written_range);
 
   VkBuffer buffer() const { return buffer_; }
 
@@ -79,7 +90,11 @@ class VulkanSharedMemory : public SharedMemory {
   std::vector<VkDeviceMemory> buffer_memory_;
 
   Usage last_usage_;
+  // Extent of all writes since the last barrier.
   std::pair<uint32_t, uint32_t> last_written_range_;
+  // Individual ranges in last_written_range_, for precise overlap checks.
+  static constexpr size_t kMaxPendingWrittenRanges = 64;
+  std::vector<std::pair<uint32_t, uint32_t>> pending_written_ranges_;
 
   std::unique_ptr<ui::vulkan::VulkanUploadBufferPool> upload_buffer_pool_;
   std::vector<VkBufferCopy> upload_regions_;

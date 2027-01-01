@@ -42,6 +42,21 @@
 DECLARE_bool(clear_memory_page_state);
 DECLARE_bool(readback_resolve_half_pixel_offset);
 
+DEFINE_bool(
+    memexport_barriers_on_guest_sync_only, true,
+    "Between consecutive draws with memory export writing the same memory, "
+    "insert a barrier only if the guest has submitted a command that may "
+    "synchronize memory accesses between them (anything other than constant "
+    "updates and draws). The Xbox 360 GPU doesn't order the memory exports of "
+    "consecutive draws without such a command either, and a barrier after "
+    "every draw is very expensive on GPUs where it flushes the whole L2 cache "
+    "(AMD GCN 1 to 3 on RADV, for instance). Disable if particle or other "
+    "GPU-computed effects look wrong.",
+    "GPU");
+DEFINE_bool(log_draw_stats, false,
+            "Log per-frame draw statistics every 30 guest frames "
+            "(benchmarking).",
+            "GPU.Debug");
 DEFINE_bool(vulkan_depth_bias_force_unorm, true,
             "Apply the depth bias in constant units on float depth buffers "
             "where VK_EXT_depth_bias_control supports it, so the bias keeps "
@@ -1500,6 +1515,25 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
   SCOPE_profile_cpu_f("gpu");
   EndZPDFrame();
 
+  if (cvars::log_draw_stats && ++draw_stats_.frames >= 30) {
+    const DrawStats& stats = draw_stats_;
+    double frames = double(stats.frames);
+    XELOGI(
+        "Draw stats per frame: {:.0f} draws, {:.0f} vertices, {:.1f} copies, "
+        "{:.1f} tessellated draws ({:.0f} vertices, max level {:.1f}), "
+        "{:.1f} geometry shader draws ({:.0f} vertices), {:.1f} memexport "
+        "draws, {:.1f} draws without rasterization, {:.1f} occlusion query "
+        "waits ({:.1f} ending the submission, {:.2f} ms)",
+        stats.draws / frames, stats.vertices / frames, stats.copies / frames,
+        stats.tessellated_draws / frames, stats.tessellated_vertices / frames,
+        stats.max_tessellation_level, stats.geometry_shader_draws / frames,
+        stats.geometry_shader_vertices / frames, stats.memexport_draws / frames,
+        stats.no_rasterization_draws / frames, stats.zpd_waits / frames,
+        stats.zpd_waits_ending_submission / frames,
+        stats.zpd_wait_microseconds / 1000.0 / frames);
+    draw_stats_ = DrawStats();
+  }
+
   ui::Presenter* presenter = graphics_system_->presenter();
   if (!presenter) {
     return;
@@ -2452,6 +2486,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       OnVIZSurveyDraw(false);
       return true;
     }
+    if (cvars::log_draw_stats) {
+      ++draw_stats_.copies;
+    }
     return IssueCopy();
   }
 
@@ -2969,6 +3006,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     }
   }
 
+  // Whether this draw reads or writes memory written by previous draws with
+  // memory export that hasn't been made visible by a barrier yet.
+  bool accesses_pending_guest_draw_writes = false;
   {
     uint32_t vfetch_addresses[96];
     uint32_t vfetch_sizes[96];
@@ -3043,6 +3083,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
               vfetch_addresses[i] << 2, vfetch_sizes[i] << 2);
           return false;
         }
+        accesses_pending_guest_draw_writes |=
+            shared_memory_->AreGuestDrawWritesPending(vfetch_addresses[i] << 2,
+                                                      vfetch_sizes[i] << 2);
       }
     }
   }
@@ -3053,6 +3096,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
     uint32_t memexport_range_base_bytes = memexport_range.base_address_dwords
                                           << 2;
+    accesses_pending_guest_draw_writes |=
+        shared_memory_->AreGuestDrawWritesPending(memexport_range_base_bytes,
+                                                  memexport_range.size_bytes);
     if (!shared_memory_->RequestRange(memexport_range_base_bytes,
                                       memexport_range.size_bytes)) {
       XELOGE(
@@ -3102,10 +3148,37 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // when memexports should be awaited instead of inserting the barrier in Use
   // every time if memory export was done in the previous draw?
   if (memexport_extent_start < memexport_extent_end) {
-    shared_memory_->Use(
-        VulkanSharedMemory::Usage::kGuestDrawReadWrite,
-        std::make_pair(memexport_extent_start,
-                       memexport_extent_end - memexport_extent_start));
+    // Index data fetched by the GPU directly from the shared memory.
+    if (primitive_processing_result.index_buffer_type ==
+            PrimitiveProcessor::ProcessedIndexBufferType::kGuestDMA ||
+        primitive_processing_result.index_buffer_type ==
+            PrimitiveProcessor::ProcessedIndexBufferType::kHostBuiltinForDMA) {
+      uint32_t index_size =
+          primitive_processing_result.host_index_format ==
+                      xenos::IndexFormat::kInt16 &&
+                  primitive_processing_result.index_buffer_type ==
+                      PrimitiveProcessor::ProcessedIndexBufferType::kGuestDMA
+              ? sizeof(uint16_t)
+              : sizeof(uint32_t);
+      accesses_pending_guest_draw_writes |=
+          shared_memory_->AreGuestDrawWritesPending(
+              primitive_processing_result.guest_index_base,
+              primitive_processing_result.host_draw_vertex_count * index_size);
+    }
+    std::pair<uint32_t, uint32_t> memexport_extent(
+        memexport_extent_start, memexport_extent_end - memexport_extent_start);
+    // Writes of draws not accessing the memory written by the previous ones
+    // never need to be ordered with them. Otherwise, follow the guest
+    // synchronization.
+    if (!accesses_pending_guest_draw_writes ||
+        (cvars::memexport_barriers_on_guest_sync_only &&
+         guest_sync_point_count_ == memexport_draw_sync_point_count_)) {
+      shared_memory_->UseGuestDrawReadWriteUnordered(memexport_extent);
+    } else {
+      shared_memory_->Use(VulkanSharedMemory::Usage::kGuestDrawReadWrite,
+                          memexport_extent);
+    }
+    memexport_draw_sync_point_count_ = guest_sync_point_count_;
   } else {
     shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
   }
@@ -3130,6 +3203,37 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         window_offset_tiles);
     if (!UpdateBindings(vertex_shader, pixel_shader)) {
       return false;
+    }
+  }
+
+  if (cvars::log_draw_stats) {
+    uint32_t host_vertex_count =
+        primitive_processing_result.host_draw_vertex_count;
+    ++draw_stats_.draws;
+    draw_stats_.vertices += host_vertex_count;
+    if (primitive_processing_result.IsTessellated()) {
+      ++draw_stats_.tessellated_draws;
+      draw_stats_.tessellated_vertices += host_vertex_count;
+      draw_stats_.max_tessellation_level =
+          std::max(draw_stats_.max_tessellation_level,
+                   regs.Get<float>(XE_GPU_REG_VGT_HOS_MAX_TESS_LEVEL) + 1.0f);
+    } else {
+      xenos::PrimitiveType host_primitive_type =
+          primitive_processing_result.host_primitive_type;
+      if (host_primitive_type == xenos::PrimitiveType::kPointList ||
+          host_primitive_type == xenos::PrimitiveType::kQuadList ||
+          (host_primitive_type == xenos::PrimitiveType::kRectangleList &&
+           primitive_processing_result.host_vertex_shader_type !=
+               Shader::HostVertexShaderType::kRectangleListAsTriangleStrip)) {
+        ++draw_stats_.geometry_shader_draws;
+        draw_stats_.geometry_shader_vertices += host_vertex_count;
+      }
+    }
+    if (!memexport_ranges_.empty()) {
+      ++draw_stats_.memexport_draws;
+    }
+    if (!is_rasterization_done) {
+      ++draw_stats_.no_rasterization_draws;
     }
   }
 
@@ -4288,9 +4392,41 @@ void VulkanCommandProcessor::PumpQueryResolves() {
   }
 }
 
+void VulkanCommandProcessor::SubmitForQueryResolve(
+    uint64_t wait_for_submission) {
+  // Pipelines still being created asynchronously would have to be awaited -
+  // leave that to AwaitQueryResolve.
+  if (wait_for_submission < GetCurrentSubmission() || !submission_open_ ||
+      !CanEndSubmissionImmediately()) {
+    return;
+  }
+  EndRenderPass();
+  EndSubmission(false);
+}
+
 bool VulkanCommandProcessor::AwaitQueryResolve(ReportHandle report_handle,
                                                uint64_t wait_for_submission) {
   assert_not_zero(wait_for_submission);
+
+  if (cvars::log_draw_stats) {
+    ++draw_stats_.zpd_waits;
+    if (wait_for_submission >= GetCurrentSubmission()) {
+      ++draw_stats_.zpd_waits_ending_submission;
+    }
+  }
+  struct WaitTimeAccumulator {
+    VulkanCommandProcessor* self;
+    std::chrono::steady_clock::time_point start =
+        std::chrono::steady_clock::now();
+    ~WaitTimeAccumulator() {
+      if (cvars::log_draw_stats) {
+        self->draw_stats_.zpd_wait_microseconds +=
+            uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
+                         std::chrono::steady_clock::now() - start)
+                         .count());
+      }
+    }
+  } wait_time_accumulator{this};
 
   // The resolve is still in the open submission. Pipelines being created
   // asynchronously have to finish before it can be executed.
