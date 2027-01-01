@@ -9,7 +9,15 @@
 
 #include "xenia/ui/vulkan/vulkan_presenter.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include "xenia/base/assert.h"
 #include "xenia/base/cvar.h"
@@ -54,6 +62,24 @@ DEFINE_bool(
     "reuse. May fix rendering issues but causes significant performance loss.",
     "Vulkan");
 
+// Color correction of the guest output using a 3D LUT, applied during
+// presentation. The LUT path is loaded from a standard .cube file; the
+// strength blends between the original guest output and the LUT result. This
+// is a general-purpose presentation option, not tied to any specific game.
+DEFINE_bool(
+    vulkan_color_correction, false,
+    "Apply a 3D LUT color correction to the guest output during presentation.",
+    "Vulkan");
+DEFINE_string(
+    vulkan_color_correction_lut, "",
+    "Path to a .cube 3D LUT file used for the guest output color correction.",
+    "Vulkan");
+DEFINE_double(
+    vulkan_color_correction_strength, 1.0,
+    "Blend factor between the original and the color-corrected guest output, "
+    "from 0 to 1.",
+    "Vulkan");
+
 namespace xe {
 namespace ui {
 namespace vulkan {
@@ -71,6 +97,20 @@ namespace shaders {
 #include "xenia/ui/shaders/bytecode/vulkan_spirv/guest_output_ffx_fsr_rcas_ps.h"
 #include "xenia/ui/shaders/bytecode/vulkan_spirv/guest_output_triangle_strip_rect_vs.h"
 }  // namespace shaders
+
+namespace {
+
+// Push constant offset of the color correction strength. 48 leaves room for
+// the effect-specific constants (the vertex rectangle constants use 0..16, and
+// the largest effect constant block ends before 40).
+constexpr uint32_t kGuestOutputPaintColorCorrectionOffset = 48;
+
+// The fragment stage range starts right after the vertex rectangle constants
+// (16 bytes) and must cover the color correction strength at offset 48.
+constexpr uint32_t kGuestOutputPaintColorCorrectionRangeSize =
+    kGuestOutputPaintColorCorrectionOffset - 16 + sizeof(float);
+
+}  // namespace
 
 VulkanPresenter::PaintContext::Submission::~Submission() {
   const VulkanDevice::Functions& dfn = vulkan_device_->functions();
@@ -129,6 +169,471 @@ bool VulkanPresenter::PaintContext::Submission::Initialize() {
     return false;
   }
 
+  return true;
+}
+
+
+namespace {
+
+// Parses a standard .cube 3D LUT (red varying fastest, then green, then blue)
+// into tightly packed RGBA8 texels for a 3D image.
+bool ParseCubeLut(const std::filesystem::path& path, uint32_t& size_out,
+                  std::vector<uint8_t>& rgba_out) {
+  std::ifstream file(path);
+  if (!file) {
+    return false;
+  }
+  uint32_t size = 0;
+  float domain_min[3] = {0.0f, 0.0f, 0.0f};
+  float domain_max[3] = {1.0f, 1.0f, 1.0f};
+  std::vector<std::array<float, 3>> values;
+  std::string line;
+  while (std::getline(file, line)) {
+    const size_t first_non_space = line.find_first_not_of(" \t\r\n");
+    if (first_non_space == std::string::npos ||
+        line[first_non_space] == '#') {
+      continue;
+    }
+    std::istringstream line_stream(line.substr(first_non_space));
+    std::string keyword;
+    line_stream >> keyword;
+    if (keyword == "LUT_3D_SIZE") {
+      line_stream >> size;
+    } else if (keyword == "LUT_1D_SIZE") {
+      // Only 3D LUTs are supported.
+      return false;
+    } else if (keyword == "DOMAIN_MIN") {
+      line_stream >> domain_min[0] >> domain_min[1] >> domain_min[2];
+    } else if (keyword == "DOMAIN_MAX") {
+      line_stream >> domain_max[0] >> domain_max[1] >> domain_max[2];
+    } else if (keyword == "TITLE") {
+      // Ignored.
+    } else {
+      std::istringstream data_stream(line.substr(first_non_space));
+      std::array<float, 3> value;
+      if (!(data_stream >> value[0] >> value[1] >> value[2])) {
+        return false;
+      }
+      values.push_back(value);
+    }
+  }
+  if (size < 2 || size > 64 || values.size() != size_t(size) * size * size) {
+    return false;
+  }
+  rgba_out.resize(values.size() * 4);
+  for (size_t i = 0; i < values.size(); ++i) {
+    for (size_t channel = 0; channel < 3; ++channel) {
+      const float range = domain_max[channel] - domain_min[channel];
+      float scaled = range != 0.0f
+                         ? (values[i][channel] - domain_min[channel]) / range
+                         : 0.0f;
+      scaled = std::clamp(scaled, 0.0f, 1.0f);
+      rgba_out[i * 4 + channel] = uint8_t(scaled * 255.0f + 0.5f);
+    }
+    rgba_out[i * 4 + 3] = 255;
+  }
+  size_out = size;
+  return true;
+}
+
+}  // namespace
+
+void VulkanPresenter::DestroyColorCorrectionLutImage() {
+  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
+  const VkDevice device = vulkan_device_->device();
+  util::DestroyAndNullHandle(dfn.vkDestroyImageView, device,
+                             color_correction_lut_view_);
+  util::DestroyAndNullHandle(dfn.vkDestroyImage, device,
+                             color_correction_lut_image_);
+  if (color_correction_lut_memory_ != VK_NULL_HANDLE) {
+    dfn.vkFreeMemory(device, color_correction_lut_memory_, nullptr);
+    color_correction_lut_memory_ = VK_NULL_HANDLE;
+  }
+  color_correction_lut_size_ = 0;
+}
+
+bool VulkanPresenter::CreateColorCorrectionLutResources() {
+  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
+  const VkDevice device = vulkan_device_->device();
+
+  VkDescriptorSetLayoutBinding lut_binding;
+  lut_binding.binding = 0;
+  lut_binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  lut_binding.descriptorCount = 1;
+  lut_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+  lut_binding.pImmutableSamplers = nullptr;
+  VkDescriptorSetLayoutCreateInfo lut_layout_create_info;
+  lut_layout_create_info.sType =
+      VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+  lut_layout_create_info.pNext = nullptr;
+  lut_layout_create_info.flags = 0;
+  lut_layout_create_info.bindingCount = 1;
+  lut_layout_create_info.pBindings = &lut_binding;
+  if (dfn.vkCreateDescriptorSetLayout(device, &lut_layout_create_info, nullptr,
+                                      &color_correction_lut_descriptor_set_layout_) !=
+      VK_SUCCESS) {
+    XELOGE(
+        "VulkanPresenter: Failed to create the color correction LUT "
+        "descriptor set layout");
+    return false;
+  }
+
+  VkDescriptorPoolSize lut_pool_size;
+  lut_pool_size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  lut_pool_size.descriptorCount = 1;
+  VkDescriptorPoolCreateInfo lut_pool_create_info;
+  lut_pool_create_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  lut_pool_create_info.pNext = nullptr;
+  lut_pool_create_info.flags = 0;
+  lut_pool_create_info.maxSets = 1;
+  lut_pool_create_info.poolSizeCount = 1;
+  lut_pool_create_info.pPoolSizes = &lut_pool_size;
+  if (dfn.vkCreateDescriptorPool(device, &lut_pool_create_info, nullptr,
+                                 &color_correction_lut_descriptor_pool_) !=
+      VK_SUCCESS) {
+    XELOGE(
+        "VulkanPresenter: Failed to create the color correction LUT "
+        "descriptor pool");
+    return false;
+  }
+
+  VkDescriptorSetAllocateInfo lut_set_allocate_info;
+  lut_set_allocate_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  lut_set_allocate_info.pNext = nullptr;
+  lut_set_allocate_info.descriptorPool = color_correction_lut_descriptor_pool_;
+  lut_set_allocate_info.descriptorSetCount = 1;
+  lut_set_allocate_info.pSetLayouts =
+      &color_correction_lut_descriptor_set_layout_;
+  if (dfn.vkAllocateDescriptorSets(device, &lut_set_allocate_info,
+                                   &color_correction_lut_descriptor_set_) !=
+      VK_SUCCESS) {
+    XELOGE(
+        "VulkanPresenter: Failed to allocate the color correction LUT "
+        "descriptor set");
+    return false;
+  }
+
+  // A valid texture must always be bound - use a 1x1x1 white LUT until a user
+  // LUT is loaded (the strength will be 0 in this case).
+  const uint8_t white_lut[4] = {255, 255, 255, 255};
+  if (!UploadColorCorrectionLut(1, white_lut)) {
+    XELOGE(
+        "VulkanPresenter: Failed to create the default color correction LUT");
+    return false;
+  }
+  color_correction_lut_valid_ = false;
+  return true;
+}
+
+bool VulkanPresenter::UploadColorCorrectionLut(const uint32_t size,
+                                               const uint8_t* const rgba) {
+  assert_not_zero(size);
+  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
+  const VkDevice device = vulkan_device_->device();
+
+  VkImageCreateInfo image_create_info;
+  image_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  image_create_info.pNext = nullptr;
+  image_create_info.flags = 0;
+  image_create_info.imageType = VK_IMAGE_TYPE_3D;
+  image_create_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+  image_create_info.extent.width = size;
+  image_create_info.extent.height = size;
+  image_create_info.extent.depth = size;
+  image_create_info.mipLevels = 1;
+  image_create_info.arrayLayers = 1;
+  image_create_info.samples = VK_SAMPLE_COUNT_1_BIT;
+  image_create_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+  image_create_info.usage =
+      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  // The image is uploaded on the graphics/compute queue, but sampled while
+  // painting, which may use a different queue family - share it concurrently
+  // so no queue family ownership transfers are needed.
+  std::vector<uint32_t> lut_queue_families;
+  lut_queue_families.reserve(vulkan_device_->queue_families().size());
+  for (uint32_t i = 0; i < vulkan_device_->queue_families().size(); ++i) {
+    lut_queue_families.push_back(i);
+  }
+  if (lut_queue_families.size() > 1) {
+    image_create_info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+    image_create_info.queueFamilyIndexCount =
+        uint32_t(lut_queue_families.size());
+    image_create_info.pQueueFamilyIndices = lut_queue_families.data();
+  } else {
+    // A single queue family - no sharing needed.
+    image_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    image_create_info.queueFamilyIndexCount = 0;
+    image_create_info.pQueueFamilyIndices = nullptr;
+  }
+  image_create_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  VkImage image = VK_NULL_HANDLE;
+  VkDeviceMemory image_memory = VK_NULL_HANDLE;
+  if (!util::CreateDedicatedAllocationImage(
+          vulkan_device_, image_create_info, util::MemoryPurpose::kDeviceLocal,
+          image, image_memory, nullptr, nullptr)) {
+    return false;
+  }
+
+  VkImageViewCreateInfo view_create_info;
+  view_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  view_create_info.pNext = nullptr;
+  view_create_info.flags = 0;
+  view_create_info.image = image;
+  view_create_info.viewType = VK_IMAGE_VIEW_TYPE_3D;
+  view_create_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+  view_create_info.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
+  view_create_info.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
+  view_create_info.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
+  view_create_info.components.a = VK_COMPONENT_SWIZZLE_IDENTITY;
+  view_create_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  view_create_info.subresourceRange.baseMipLevel = 0;
+  view_create_info.subresourceRange.levelCount = 1;
+  view_create_info.subresourceRange.baseArrayLayer = 0;
+  view_create_info.subresourceRange.layerCount = 1;
+  VkImageView view = VK_NULL_HANDLE;
+  if (dfn.vkCreateImageView(device, &view_create_info, nullptr, &view) !=
+      VK_SUCCESS) {
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+
+  const VkDeviceSize data_size =
+      VkDeviceSize(size) * VkDeviceSize(size) * VkDeviceSize(size) * 4;
+  VkBuffer staging_buffer = VK_NULL_HANDLE;
+  VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+  uint32_t staging_memory_type = UINT32_MAX;
+  VkDeviceSize staging_memory_size = 0;
+  if (!util::CreateDedicatedAllocationBuffer(
+          vulkan_device_, data_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+          util::MemoryPurpose::kUpload, staging_buffer, staging_memory,
+          &staging_memory_type, &staging_memory_size)) {
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+  void* staging_mapping = nullptr;
+  if (dfn.vkMapMemory(device, staging_memory, 0, VK_WHOLE_SIZE, 0,
+                      &staging_mapping) != VK_SUCCESS) {
+    dfn.vkDestroyBuffer(device, staging_buffer, nullptr);
+    dfn.vkFreeMemory(device, staging_memory, nullptr);
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+  std::memcpy(staging_mapping, rgba, size_t(data_size));
+  util::FlushMappedMemoryRange(vulkan_device_, staging_memory,
+                               staging_memory_type, 0, staging_memory_size,
+                               data_size);
+  dfn.vkUnmapMemory(device, staging_memory);
+
+  VkCommandPoolCreateInfo command_pool_create_info;
+  command_pool_create_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+  command_pool_create_info.pNext = nullptr;
+  command_pool_create_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+  command_pool_create_info.queueFamilyIndex =
+      vulkan_device_->queue_family_graphics_compute();
+  VkCommandPool command_pool = VK_NULL_HANDLE;
+  if (dfn.vkCreateCommandPool(device, &command_pool_create_info, nullptr,
+                              &command_pool) != VK_SUCCESS) {
+    dfn.vkDestroyBuffer(device, staging_buffer, nullptr);
+    dfn.vkFreeMemory(device, staging_memory, nullptr);
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+  VkCommandBufferAllocateInfo command_buffer_allocate_info;
+  command_buffer_allocate_info.sType =
+      VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+  command_buffer_allocate_info.pNext = nullptr;
+  command_buffer_allocate_info.commandPool = command_pool;
+  command_buffer_allocate_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+  command_buffer_allocate_info.commandBufferCount = 1;
+  VkCommandBuffer command_buffer = VK_NULL_HANDLE;
+  if (dfn.vkAllocateCommandBuffers(device, &command_buffer_allocate_info,
+                                   &command_buffer) != VK_SUCCESS) {
+    dfn.vkDestroyCommandPool(device, command_pool, nullptr);
+    dfn.vkDestroyBuffer(device, staging_buffer, nullptr);
+    dfn.vkFreeMemory(device, staging_memory, nullptr);
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+  VkCommandBufferBeginInfo command_buffer_begin_info;
+  command_buffer_begin_info.sType =
+      VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  command_buffer_begin_info.pNext = nullptr;
+  command_buffer_begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  command_buffer_begin_info.pInheritanceInfo = nullptr;
+  if (dfn.vkBeginCommandBuffer(command_buffer, &command_buffer_begin_info) !=
+      VK_SUCCESS) {
+    dfn.vkDestroyCommandPool(device, command_pool, nullptr);
+    dfn.vkDestroyBuffer(device, staging_buffer, nullptr);
+    dfn.vkFreeMemory(device, staging_memory, nullptr);
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+
+  VkImageMemoryBarrier image_barrier;
+  image_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  image_barrier.pNext = nullptr;
+  image_barrier.srcAccessMask = 0;
+  image_barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  image_barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  image_barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  image_barrier.image = image;
+  image_barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  image_barrier.subresourceRange.baseMipLevel = 0;
+  image_barrier.subresourceRange.levelCount = 1;
+  image_barrier.subresourceRange.baseArrayLayer = 0;
+  image_barrier.subresourceRange.layerCount = 1;
+  dfn.vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                          nullptr, 1, &image_barrier);
+
+  VkBufferImageCopy buffer_image_copy;
+  buffer_image_copy.bufferOffset = 0;
+  buffer_image_copy.bufferRowLength = 0;
+  buffer_image_copy.bufferImageHeight = 0;
+  buffer_image_copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  buffer_image_copy.imageSubresource.mipLevel = 0;
+  buffer_image_copy.imageSubresource.baseArrayLayer = 0;
+  buffer_image_copy.imageSubresource.layerCount = 1;
+  buffer_image_copy.imageOffset.x = 0;
+  buffer_image_copy.imageOffset.y = 0;
+  buffer_image_copy.imageOffset.z = 0;
+  buffer_image_copy.imageExtent.width = size;
+  buffer_image_copy.imageExtent.height = size;
+  buffer_image_copy.imageExtent.depth = size;
+  dfn.vkCmdCopyBufferToImage(command_buffer, staging_buffer, image,
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                            &buffer_image_copy);
+
+  image_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  image_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  image_barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  image_barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  dfn.vkCmdPipelineBarrier(command_buffer,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT,
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr,
+                          0, nullptr, 1, &image_barrier);
+
+  dfn.vkEndCommandBuffer(command_buffer);
+
+  VkFenceCreateInfo fence_create_info;
+  fence_create_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+  fence_create_info.pNext = nullptr;
+  fence_create_info.flags = 0;
+  VkFence fence = VK_NULL_HANDLE;
+  if (dfn.vkCreateFence(device, &fence_create_info, nullptr, &fence) !=
+      VK_SUCCESS) {
+    dfn.vkDestroyCommandPool(device, command_pool, nullptr);
+    dfn.vkDestroyBuffer(device, staging_buffer, nullptr);
+    dfn.vkFreeMemory(device, staging_memory, nullptr);
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+  VkSubmitInfo submit_info;
+  submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  submit_info.pNext = nullptr;
+  submit_info.waitSemaphoreCount = 0;
+  submit_info.pWaitSemaphores = nullptr;
+  submit_info.pWaitDstStageMask = nullptr;
+  submit_info.commandBufferCount = 1;
+  submit_info.pCommandBuffers = &command_buffer;
+  submit_info.signalSemaphoreCount = 0;
+  submit_info.pSignalSemaphores = nullptr;
+  VkResult submit_result;
+  {
+    const VulkanDevice::Queue::Acquisition queue_acquisition =
+        vulkan_device_->AcquireQueue(
+            vulkan_device_->queue_family_graphics_compute(), 0);
+    submit_result = vulkan_device_->SubmitAndUpdateLost(
+        queue_acquisition.queue(), 1, &submit_info, fence);
+    if (submit_result == VK_SUCCESS) {
+      dfn.vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+    }
+  }
+  dfn.vkDestroyFence(device, fence, nullptr);
+  dfn.vkDestroyCommandPool(device, command_pool, nullptr);
+  dfn.vkDestroyBuffer(device, staging_buffer, nullptr);
+  dfn.vkFreeMemory(device, staging_memory, nullptr);
+
+  if (submit_result != VK_SUCCESS) {
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, image_memory, nullptr);
+    return false;
+  }
+
+  DestroyColorCorrectionLutImage();
+  color_correction_lut_image_ = image;
+  color_correction_lut_memory_ = image_memory;
+  color_correction_lut_view_ = view;
+  color_correction_lut_size_ = size;
+
+  VkDescriptorImageInfo lut_descriptor_image_info;
+  lut_descriptor_image_info.sampler =
+      ui_samplers_->samplers()[UISamplers::kSamplerIndexLinearClampToEdge];
+  lut_descriptor_image_info.imageView = view;
+  lut_descriptor_image_info.imageLayout =
+      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  VkWriteDescriptorSet lut_descriptor_write;
+  lut_descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  lut_descriptor_write.pNext = nullptr;
+  lut_descriptor_write.dstSet = color_correction_lut_descriptor_set_;
+  lut_descriptor_write.dstBinding = 0;
+  lut_descriptor_write.dstArrayElement = 0;
+  lut_descriptor_write.descriptorCount = 1;
+  lut_descriptor_write.descriptorType =
+      VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  lut_descriptor_write.pImageInfo = &lut_descriptor_image_info;
+  lut_descriptor_write.pBufferInfo = nullptr;
+  lut_descriptor_write.pTexelBufferView = nullptr;
+  dfn.vkUpdateDescriptorSets(device, 1, &lut_descriptor_write, 0, nullptr);
+  return true;
+}
+
+bool VulkanPresenter::LoadColorCorrectionLut(const std::string& path) {
+  if (path.empty()) {
+    color_correction_lut_path_.clear();
+    color_correction_lut_valid_ = false;
+    return false;
+  }
+  if (path == color_correction_lut_path_) {
+    // Already attempted (successfully or not) - don't retry every frame.
+    return color_correction_lut_valid_;
+  }
+  color_correction_lut_path_ = path;
+  uint32_t size = 0;
+  std::vector<uint8_t> rgba;
+  if (!ParseCubeLut(std::filesystem::path(path), size, rgba)) {
+    XELOGE("VulkanPresenter: Failed to load the color correction LUT: {}",
+           path);
+    color_correction_lut_valid_ = false;
+    return false;
+  }
+  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
+  dfn.vkDeviceWaitIdle(vulkan_device_->device());
+  if (!UploadColorCorrectionLut(size, rgba.data())) {
+    XELOGE(
+        "VulkanPresenter: Failed to upload the color correction LUT: {}", path);
+    color_correction_lut_valid_ = false;
+    return false;
+  }
+  color_correction_lut_valid_ = true;
+  XELOGI("VulkanPresenter: Color correction LUT loaded ({}^3): {}", size,
+         path);
   return true;
 }
 
@@ -195,6 +700,11 @@ VulkanPresenter::~VulkanPresenter() {
   }
   util::DestroyAndNullHandle(dfn.vkDestroyDescriptorSetLayout, device,
                              guest_output_paint_image_descriptor_set_layout_);
+  util::DestroyAndNullHandle(dfn.vkDestroyDescriptorPool, device,
+                             color_correction_lut_descriptor_pool_);
+  util::DestroyAndNullHandle(dfn.vkDestroyDescriptorSetLayout, device,
+                             color_correction_lut_descriptor_set_layout_);
+  DestroyColorCorrectionLutImage();
 }
 
 Surface::TypeFlags VulkanPresenter::GetSurfaceTypesSupportedByInstance(
@@ -1793,6 +2303,24 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
           paint_context_.guest_output_intermediate_image_last_submission =
               current_paint_submission_index;
         }
+
+        // Color correction LUT and strength for this frame. The LUT is loaded
+        // lazily so per-game configuration values are respected, and it is
+        // applied only in the first pass of the chain.
+        float color_correction_strength = 0.0f;
+        if (cvars::vulkan_color_correction) {
+          const std::string lut_path = cvars::vulkan_color_correction_lut;
+          if (!lut_path.empty()) {
+            if (lut_path != color_correction_lut_path_) {
+              LoadColorCorrectionLut(lut_path);
+            }
+            if (color_correction_lut_valid_) {
+              color_correction_strength = float(std::clamp(
+                  cvars::vulkan_color_correction_strength, 0.0, 1.0));
+            }
+          }
+        }
+
         for (size_t i = 0; i < guest_output_flow.effect_count; ++i) {
           bool is_final_effect = i + 1 >= guest_output_flow.effect_count;
 
@@ -1881,6 +2409,11 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
                    .guest_output_descriptor_sets[effect_src_descriptor_set],
               0, nullptr);
 
+          dfn.vkCmdBindDescriptorSets(
+              draw_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+              guest_output_paint_pipeline_layout, 1, 1,
+              &color_correction_lut_descriptor_set_, 0, nullptr);
+
           GuestOutputPaintRectangleConstants effect_rect_constants;
           float effect_x_to_ndc = 2.0f / guest_output_viewport.width;
           float effect_y_to_ndc = 2.0f / guest_output_viewport.height;
@@ -1938,6 +2471,15 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(
                 VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(effect_rect_constants),
                 effect_constants_size, &effect_constants);
           }
+
+          const float effect_color_correction_strength =
+              i == 0 ? color_correction_strength : 0.0f;
+          dfn.vkCmdPushConstants(
+              draw_command_buffer, guest_output_paint_pipeline_layout,
+              VK_SHADER_STAGE_FRAGMENT_BIT,
+              kGuestOutputPaintColorCorrectionOffset,
+              sizeof(effect_color_correction_strength),
+              &effect_color_correction_strength);
 
           dfn.vkCmdDraw(draw_command_buffer, 4, 1, 0, 0);
 
@@ -2229,6 +2771,10 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
     return false;
   }
 
+  if (!CreateColorCorrectionLutResources()) {
+    return false;
+  }
+
   VkPushConstantRange guest_output_paint_push_constant_ranges[2];
   VkPushConstantRange& guest_output_paint_push_constant_range_rect =
       guest_output_paint_push_constant_ranges[0];
@@ -2249,9 +2795,13 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
       VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   guest_output_paint_pipeline_layout_create_info.pNext = nullptr;
   guest_output_paint_pipeline_layout_create_info.flags = 0;
-  guest_output_paint_pipeline_layout_create_info.setLayoutCount = 1;
+  VkDescriptorSetLayout guest_output_paint_set_layouts[2] = {
+      guest_output_paint_image_descriptor_set_layout_,
+      color_correction_lut_descriptor_set_layout_};
+  guest_output_paint_pipeline_layout_create_info.setLayoutCount =
+      uint32_t(xe::countof(guest_output_paint_set_layouts));
   guest_output_paint_pipeline_layout_create_info.pSetLayouts =
-      &guest_output_paint_image_descriptor_set_layout_;
+      guest_output_paint_set_layouts;
   guest_output_paint_pipeline_layout_create_info.pPushConstantRanges =
       guest_output_paint_push_constant_ranges;
   for (size_t i = 0; i < size_t(kGuestOutputPaintPipelineLayoutCount); ++i) {
@@ -2280,6 +2830,9 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
         assert_unhandled_case(GuestOutputPaintPipelineLayoutIndex(i));
         continue;
     }
+    // Also covers the color correction strength pushed at a fixed offset.
+    guest_output_paint_push_constant_range_ffx.size =
+        kGuestOutputPaintColorCorrectionRangeSize;
     guest_output_paint_pipeline_layout_create_info.pushConstantRangeCount =
         1 + uint32_t(guest_output_paint_push_constant_range_ffx.size != 0);
     if (dfn.vkCreatePipelineLayout(

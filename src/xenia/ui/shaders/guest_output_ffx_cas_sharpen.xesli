@@ -9,6 +9,8 @@
 
 #include "xesl.xesli"
 
+#include "color_correction.xesli"
+
 #include "amd_language.xesli"
 
 #if XE_GUEST_OUTPUT_DITHER
@@ -21,6 +23,9 @@ push_const_begin_xe(b0, space0)
   block_offset_member_xe(16, c0.x, int2_xe, xe_cas_output_offset)
   // CasSetup const1.x.
   block_offset_member_xe(24, c0.z, float, xe_cas_sharpness_post_setup)
+#if SHADING_LANGUAGE_GLSL_XE
+  block_offset_member_xe(48, c3.x, float, xe_color_correction_strength)
+#endif  // SHADING_LANGUAGE_GLSL_XE
 push_const_end_xe
 
 // FIXME(Triang3l): This approach doesn't work for MSL - the texture must be
@@ -40,6 +45,11 @@ entry_stage_inputs_end_bindings_begin_pixel_xe
   entry_binding_next_xe
   texture_xe(texture_2d_xe, xe_cas_source, set=0, binding=0, t0, space0,
              texture(0))
+  #if SHADING_LANGUAGE_GLSL_XE
+    entry_binding_next_xe
+    sampler_xe(sampler_3d_xe, xe_color_correction_lut, set=1, binding=0, t0,
+               space0, s0, space0, texture(0), sampler(0))
+  #endif  // SHADING_LANGUAGE_GLSL_XE
 entry_bindings_end_inputs_begin_xe
   entry_in_pixel_coord_xe
 entry_inputs_end_code_begin_xe
@@ -60,6 +70,11 @@ entry_inputs_end_code_begin_xe
             cas_const_1, true);
   // Linear conversion approximation as recommended in the CAS presentation.
   cas_color.rgb = sqrt(cas_color.rgb);
+  #if SHADING_LANGUAGE_GLSL_XE
+    cas_color.rgb = xe_color_correction(
+        cas_color.rgb, xe_color_correction_lut,
+        push_const_xe(xe_color_correction_strength));
+  #endif  // SHADING_LANGUAGE_GLSL_XE
   #if XE_GUEST_OUTPUT_DITHER
     // Clamping because on Vulkan, the surface may specify any format, including
     // floating-point.

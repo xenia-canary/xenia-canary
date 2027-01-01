@@ -9,6 +9,8 @@
 
 #include "xesl.xesli"
 
+#include "color_correction.xesli"
+
 #if XE_GUEST_OUTPUT_DITHER
   #include "dither_8bpc.xesli"
 #endif  // XE_GUEST_OUTPUT_DITHER
@@ -18,6 +20,9 @@ push_const_begin_xe(b0, space0)
   // stages).
   block_offset_member_xe(16, c0.x, int2_xe, xe_bilinear_output_offset)
   block_offset_member_xe(24, c0.z, float2_xe, xe_bilinear_output_size_inv)
+#if SHADING_LANGUAGE_GLSL_XE
+  block_offset_member_xe(48, c3.x, float, xe_color_correction_strength)
+#endif  // SHADING_LANGUAGE_GLSL_XE
 push_const_end_xe
 
 entry_outputs_begin_xe
@@ -31,6 +36,11 @@ entry_stage_inputs_end_bindings_begin_pixel_xe
   entry_binding_next_xe
   sampler_state_xe(xe_bilinear_sampler, set=0, binding=1, s0, space0,
                    sampler(0))
+  #if SHADING_LANGUAGE_GLSL_XE
+    entry_binding_next_xe
+    sampler_xe(sampler_3d_xe, xe_color_correction_lut, set=1, binding=0, t0,
+               space0, s0, space0, texture(0), sampler(0))
+  #endif  // SHADING_LANGUAGE_GLSL_XE
 entry_bindings_end_inputs_begin_xe
   entry_in_pixel_coord_xe
 entry_inputs_end_code_begin_xe
@@ -51,6 +61,11 @@ entry_inputs_end_code_begin_xe
           (float2_xe(pixel_coord) + 0.5f) *
               push_const_xe(xe_bilinear_output_size_inv),
           0.0f).rgb;
+  #if SHADING_LANGUAGE_GLSL_XE
+    bilinear_color.rgb = xe_color_correction(
+        bilinear_color.rgb, xe_color_correction_lut,
+        push_const_xe(xe_color_correction_strength));
+  #endif  // SHADING_LANGUAGE_GLSL_XE
   #if XE_GUEST_OUTPUT_DITHER
     // Clamping because on Vulkan, the surface may specify any format, including
     // floating-point.
