@@ -1111,9 +1111,10 @@ void ImGuiDrawer::UpdateGamepads() {
       }
     }
   }
+
+  // Releases the buttons without touching the keys held on the keyboard.
   if (controller_to_poke == XUserIndexNone) {
-    io.ClearInputKeys();
-    return;
+    gamepad_state = {};
   }
 
   io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
