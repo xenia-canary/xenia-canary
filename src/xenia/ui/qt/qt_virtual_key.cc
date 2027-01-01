@@ -18,12 +18,136 @@
 
 #if XE_PLATFORM_WIN32
 #include "xenia/base/platform_win.h"
-#else
-#include <linux/input-event-codes.h>
 #endif
 
 namespace xe {
 namespace ui {
+
+// Windows and Linux have the same codes for these keys, except for Enter on the
+// number pad.
+enum ScanCode : uint32_t {
+  kScanCode1 = 0x02,
+  kScanCodeMinus = 0x0C,
+  kScanCodeEqual = 0x0D,
+  kScanCodeQ = 0x10,
+  kScanCodeLeftBracket = 0x1A,
+  kScanCodeRightBracket = 0x1B,
+  kScanCodeA = 0x1E,
+  kScanCodeSemicolon = 0x27,
+  kScanCodeApostrophe = 0x28,
+  kScanCodeGrave = 0x29,
+  kScanCodeBackslash = 0x2B,
+  kScanCodeZ = 0x2C,
+  kScanCodeComma = 0x33,
+  kScanCodePeriod = 0x34,
+  kScanCodeSlash = 0x35,
+  kScanCodeNumpad7 = 0x47,
+  kScanCodeNumpad8 = 0x48,
+  kScanCodeNumpad9 = 0x49,
+  kScanCodeNumpad4 = 0x4B,
+  kScanCodeNumpad5 = 0x4C,
+  kScanCodeNumpad6 = 0x4D,
+  kScanCodeNumpad1 = 0x4F,
+  kScanCodeNumpad2 = 0x50,
+  kScanCodeNumpad3 = 0x51,
+  kScanCodeNumpad0 = 0x52,
+  kScanCodeNumpadDecimal = 0x53,
+  kScanCode102nd = 0x56,
+#if XE_PLATFORM_WIN32
+  kScanCodeNumpadEnter = 0xE01C,
+#else
+  kScanCodeNumpadEnter = 0x60,
+#endif
+};
+
+// The key on a US keyboard.
+static VirtualKey TranslateScanCode(const QKeyEvent& event) {
+#if XE_PLATFORM_WIN32
+  const uint32_t scan_code = event.nativeScanCode();
+#else
+  // X11 adds 8 to the codes of Linux.
+  const uint32_t scan_code = event.nativeScanCode() - 8;
+#endif
+
+  struct Row {
+    uint32_t first_scan_code;
+    std::string_view keys;
+  };
+
+  static constexpr Row kRows[] = {
+      {kScanCode1, "1234567890"},
+      {kScanCodeQ, "QWERTYUIOP"},
+      {kScanCodeA, "ASDFGHJKL"},
+      {kScanCodeZ, "ZXCVBNM"},
+  };
+
+  for (const Row& row : kRows) {
+    if (scan_code >= row.first_scan_code &&
+        scan_code < row.first_scan_code + row.keys.size()) {
+      return VirtualKey(row.keys[scan_code - row.first_scan_code]);
+    }
+  }
+
+  switch (scan_code) {
+    case kScanCodeMinus:
+      return VirtualKey::kOemMinus;
+    case kScanCodeEqual:
+      return VirtualKey::kOemPlus;
+    case kScanCodeLeftBracket:
+      return VirtualKey::kOem4;
+    case kScanCodeRightBracket:
+      return VirtualKey::kOem6;
+    case kScanCodeSemicolon:
+      return VirtualKey::kOem1;
+    case kScanCodeApostrophe:
+      return VirtualKey::kOem7;
+    case kScanCodeGrave:
+      return VirtualKey::kOem3;
+    case kScanCodeBackslash:
+      return VirtualKey::kOem5;
+    case kScanCodeComma:
+      return VirtualKey::kOemComma;
+    case kScanCodePeriod:
+      return VirtualKey::kOemPeriod;
+    case kScanCodeSlash:
+      return VirtualKey::kOem2;
+    case kScanCode102nd:
+      return VirtualKey::kOem102;
+    case kScanCodeNumpad7:
+      return VirtualKey::kNumpad7;
+    case kScanCodeNumpad8:
+      return VirtualKey::kNumpad8;
+    case kScanCodeNumpad9:
+      return VirtualKey::kNumpad9;
+    case kScanCodeNumpad4:
+      return VirtualKey::kNumpad4;
+    case kScanCodeNumpad5:
+      return VirtualKey::kNumpad5;
+    case kScanCodeNumpad6:
+      return VirtualKey::kNumpad6;
+    case kScanCodeNumpad1:
+      return VirtualKey::kNumpad1;
+    case kScanCodeNumpad2:
+      return VirtualKey::kNumpad2;
+    case kScanCodeNumpad3:
+      return VirtualKey::kNumpad3;
+    case kScanCodeNumpad0:
+      return VirtualKey::kNumpad0;
+    case kScanCodeNumpadDecimal:
+      return VirtualKey::kDecimal;
+    case kScanCodeNumpadEnter:
+      return VirtualKey::kSeparator;
+    default:
+      return VirtualKey::kNone;
+  }
+}
+
+VirtualKey GetPhysicalVirtualKey(const QKeyEvent& event) {
+  const VirtualKey physical_key = TranslateScanCode(event);
+
+  return physical_key != VirtualKey::kNone ? physical_key
+                                           : GetVirtualKey(event);
+}
 
 #if XE_PLATFORM_WIN32
 
@@ -39,66 +163,6 @@ bool IsCapsLockOn(const QKeyEvent& event) {
 
 static VirtualKey OffsetVirtualKey(VirtualKey first, int offset) {
   return VirtualKey(uint16_t(first) + offset);
-}
-
-// The key on a US keyboard, as Qt only knows the character, which depends on
-// the layout and Shift.
-static VirtualKey GetPhysicalVirtualKey(uint32_t x11_keycode) {
-  // X11 adds 8 to the codes of Linux.
-  const uint32_t keycode = x11_keycode - 8;
-
-  if (keycode >= KEY_1 && keycode <= KEY_9) {
-    return OffsetVirtualKey(VirtualKey::k1, int(keycode - KEY_1));
-  }
-
-  struct Row {
-    uint32_t first_keycode;
-    std::string_view letters;
-  };
-
-  static constexpr Row kRows[] = {
-      {KEY_Q, "QWERTYUIOP"},
-      {KEY_A, "ASDFGHJKL"},
-      {KEY_Z, "ZXCVBNM"},
-  };
-
-  for (const Row& row : kRows) {
-    if (keycode >= row.first_keycode &&
-        keycode < row.first_keycode + row.letters.size()) {
-      return VirtualKey(row.letters[keycode - row.first_keycode]);
-    }
-  }
-
-  switch (keycode) {
-    case KEY_0:
-      return VirtualKey::k0;
-    case KEY_MINUS:
-      return VirtualKey::kOemMinus;
-    case KEY_EQUAL:
-      return VirtualKey::kOemPlus;
-    case KEY_LEFTBRACE:
-      return VirtualKey::kOem4;
-    case KEY_RIGHTBRACE:
-      return VirtualKey::kOem6;
-    case KEY_SEMICOLON:
-      return VirtualKey::kOem1;
-    case KEY_APOSTROPHE:
-      return VirtualKey::kOem7;
-    case KEY_GRAVE:
-      return VirtualKey::kOem3;
-    case KEY_BACKSLASH:
-      return VirtualKey::kOem5;
-    case KEY_COMMA:
-      return VirtualKey::kOemComma;
-    case KEY_DOT:
-      return VirtualKey::kOemPeriod;
-    case KEY_SLASH:
-      return VirtualKey::kOem2;
-    case KEY_102ND:
-      return VirtualKey::kOem102;
-    default:
-      return VirtualKey::kNone;
-  }
 }
 
 VirtualKey GetVirtualKey(const QKeyEvent& event) {
@@ -220,7 +284,8 @@ VirtualKey GetVirtualKey(const QKeyEvent& event) {
     case Qt::Key_MediaTogglePlayPause:
       return VirtualKey::kMediaPlayPause;
     default:
-      return GetPhysicalVirtualKey(event.nativeScanCode());
+      // Qt only knows the character, which depends on the layout and Shift.
+      return TranslateScanCode(event);
   }
 }
 

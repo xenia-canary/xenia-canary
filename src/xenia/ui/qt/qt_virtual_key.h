@@ -19,6 +19,8 @@ namespace ui {
 
 VirtualKey GetVirtualKey(const QKeyEvent& event);
 
+VirtualKey GetPhysicalVirtualKey(const QKeyEvent& event);
+
 bool IsCapsLockOn(const QKeyEvent& event);
 
 }  // namespace ui

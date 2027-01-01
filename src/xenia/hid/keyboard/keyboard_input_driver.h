@@ -62,6 +62,7 @@ class KeyboardInputDriver final : public InputDriver {
 
   struct KeyEvent {
     ui::VirtualKey virtual_key = ui::VirtualKey::kNone;
+    ui::VirtualKey physical_key = ui::VirtualKey::kNone;
     int repeat_count = 0;
     bool transition = false;  // going up(false) or going down(true)
     bool prev_state = false;  // down(true) or up(false)

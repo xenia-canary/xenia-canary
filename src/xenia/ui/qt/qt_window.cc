@@ -408,7 +408,7 @@ void QtWindow::HideAndDeleteWidgets() {
 
   restore_timer_.stop();
   cursor_auto_hide_timer_.stop();
-  pressed_keys_.reset();
+  pressed_keys_.fill(VirtualKey::kNone);
 
   CleanUpNativeWindow();
 
@@ -687,7 +687,8 @@ bool QtWindow::HandleKey(const QKeyEvent& event, bool is_down) {
   bool is_ctrl_pressed = modifiers & Qt::ControlModifier;
   const bool is_alt_pressed = modifiers & Qt::AltModifier;
   const VirtualKey virtual_key = GetVirtualKey(event);
-  const size_t key_index = size_t(virtual_key);
+  const VirtualKey physical_key = GetPhysicalVirtualKey(event);
+  const size_t key_index = size_t(physical_key);
   const bool is_known_key =
       virtual_key != VirtualKey::kNone && key_index < pressed_keys_.size();
 
@@ -706,15 +707,17 @@ bool QtWindow::HandleKey(const QKeyEvent& event, bool is_down) {
   bool is_handled = false;
 
   if (is_known_key) {
-    if (!is_down && !pressed_keys_[key_index]) {
+    const bool was_pressed = pressed_keys_[key_index] != VirtualKey::kNone;
+
+    if (!is_down && !was_pressed) {
       return false;
     }
 
-    const bool was_pressed = pressed_keys_[key_index];
-    pressed_keys_[key_index] = is_down;
+    pressed_keys_[key_index] = is_down ? virtual_key : VirtualKey::kNone;
 
     KeyEvent e(this, virtual_key, 1, was_pressed, is_shift_pressed,
                is_ctrl_pressed, is_alt_pressed, IsCapsLockOn(event));
+    e.set_physical_key(physical_key);
     WindowDestructionReceiver destruction_receiver(this);
 
     if (is_down) {
@@ -761,12 +764,15 @@ void QtWindow::ReleasePressedKeys() {
   WindowDestructionReceiver destruction_receiver(this);
 
   for (size_t i = 0; i < pressed_keys_.size(); ++i) {
-    if (!pressed_keys_[i]) {
+    const VirtualKey virtual_key = pressed_keys_[i];
+
+    if (virtual_key == VirtualKey::kNone) {
       continue;
     }
 
-    pressed_keys_[i] = false;
-    KeyEvent e(this, VirtualKey(i), 1, true, false, false, false, false);
+    pressed_keys_[i] = VirtualKey::kNone;
+    KeyEvent e(this, virtual_key, 1, true, false, false, false, false);
+    e.set_physical_key(VirtualKey(i));
     OnKeyUp(e, destruction_receiver);
 
     if (destruction_receiver.IsWindowDestroyed()) {

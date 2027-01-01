@@ -15,8 +15,8 @@
 
 #include <QIcon>
 
+#include <array>
 #include <atomic>
-#include <bitset>
 #include <cstdint>
 #include <memory>
 
@@ -130,7 +130,8 @@ class QtWindow final : public Window {
   bool desired_size_pending_ = false;
   std::atomic<bool> paint_requested_ = false;
 
-  std::bitset<256> pressed_keys_;
+  // The virtual keys of the pressed keys, by physical key.
+  std::array<VirtualKey, 256> pressed_keys_ = {};
 
   bool cursor_auto_hidden_ = false;
   QBasicTimer cursor_auto_hide_timer_;
