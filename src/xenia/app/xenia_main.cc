@@ -606,11 +606,10 @@ void EmulatorApp::OnDestroy() {
   // Write all cvar overrides to the config.
   config::StopSaving();
 
-  // TODO(DrChat): Remove this code and do a proper exit.
-  XELOGI("Cheap-skate exit!");
-
+  XELOGI("Exiting");
   xe::FlushLog();
 
+  // Other threads may still be running, so skip the destructors.
   std::quick_exit(EXIT_SUCCESS);
 }
 
