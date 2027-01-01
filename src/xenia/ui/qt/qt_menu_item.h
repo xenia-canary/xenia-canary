@@ -39,7 +39,7 @@ class QtMenuItem final : public MenuItem {
   void OnChildAdded(MenuItem* child_item) override;
 
  private:
-  void UpdateChecks();
+  void UpdateToggles();
 
   QAction* action() const {
     return menu_ ? menu_->menuAction() : action_.get();

@@ -26,9 +26,9 @@
 
 DEFINE_int32(keyboard_mode, 0,
              "Allows user do specify keyboard working mode. Possible values: 0 "
-             "- Disabled, 1 - Enabled, 2 - Passthrough. Passthrough requires "
-             "controller being connected!",
-             "HID");
+             "- Disabled, 1 - Enabled, 2 - Passthrough. Passthrough doesn't "
+             "act as a controller, which most games need as well.",
+             "HID", cvar::ApplyTime::kNow);
 
 DEFINE_int32(
     keyboard_user_index, 0,
@@ -39,6 +39,16 @@ DEFINE_int32(
 namespace xe {
 namespace hid {
 namespace keyboard {
+
+KeyboardMode GetKeyboardMode() {
+  return static_cast<KeyboardMode>(cvars::keyboard_mode);
+}
+
+void SetKeyboardMode(KeyboardMode mode) {
+  OVERRIDE_int32(keyboard_mode, static_cast<int32_t>(mode));
+}
+
+uint32_t GetKeyboardUserIndex() { return cvars::keyboard_user_index; }
 
 uint8_t KeyboardInputDriver::VirtualKeyToHIDUsage(uint16_t vk) const {
   // Letters: contiguous in both VK and HID space
@@ -268,6 +278,8 @@ X_RESULT KeyboardInputDriver::GetCapabilities(uint32_t user_index,
 
 X_RESULT KeyboardInputDriver::GetState(uint32_t user_index,
                                        X_INPUT_STATE* out_state) {
+  DropKeysIfModeChanged();
+
   if (!IsKeyboardForUserEnabled(user_index)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
@@ -395,6 +407,8 @@ X_RESULT KeyboardInputDriver::SetState(uint32_t user_index,
 
 X_RESULT KeyboardInputDriver::GetKeystroke(uint32_t user_index, uint32_t flags,
                                            X_INPUT_KEYSTROKE* out_keystroke) {
+  DropKeysIfModeChanged();
+
   if (!IsKeyboardForUserEnabled(user_index) && !IsPassthroughEnabled()) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
@@ -497,7 +511,27 @@ void KeyboardInputDriver::KeyboardWindowInputListener::OnKeyChar(
   driver_.OnChar(e);
 }
 
+// Games may not have read the keys of the old mode, and would get all of them
+// at once.
+void KeyboardInputDriver::DropKeysIfModeChanged() {
+  auto global_lock = global_critical_region_.Acquire();
+  const KeyboardMode mode = GetKeyboardMode();
+
+  if (mode == last_mode_) {
+    return;
+  }
+
+  last_mode_ = mode;
+  key_events_.clear();
+
+  for (KeyBinding& key_binding : key_bindings_) {
+    key_binding.is_pressed = false;
+  }
+}
+
 void KeyboardInputDriver::OnKey(ui::KeyEvent& e, bool is_down) {
+  DropKeysIfModeChanged();
+
   if (static_cast<KeyboardMode>(cvars::keyboard_mode) ==
       KeyboardMode::Disabled) {
     return;

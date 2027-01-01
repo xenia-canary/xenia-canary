@@ -14,13 +14,12 @@
 
 #include "xenia/base/mutex.h"
 #include "xenia/hid/input_driver.h"
+#include "xenia/hid/keyboard/keyboard_hid.h"
 #include "xenia/ui/virtual_key.h"
 
 namespace xe {
 namespace hid {
 namespace keyboard {
-
-enum class KeyboardMode { Disabled, Enabled, Passthrough };
 
 class KeyboardInputDriver final : public InputDriver {
  public:
@@ -44,6 +43,8 @@ class KeyboardInputDriver final : public InputDriver {
                         X_INPUT_KEYSTROKE* out_keystroke) override;
 
   virtual InputType GetInputType() const override;
+
+  bool IsKeyboard() const override { return true; }
 
  protected:
   class KeyboardWindowInputListener final : public ui::WindowInputListener {
@@ -83,12 +84,15 @@ class KeyboardInputDriver final : public InputDriver {
                        const std::string_view description,
                        const std::string_view binding);
 
+  void DropKeysIfModeChanged();
+
   void OnKey(ui::KeyEvent& e, bool is_down);
 
   void OnChar(ui::KeyEvent& e);
 
   xe::global_critical_region global_critical_region_;
 
+  KeyboardMode last_mode_ = GetKeyboardMode();
   std::deque<KeyEvent> key_events_;
   std::vector<KeyBinding> key_bindings_;
 

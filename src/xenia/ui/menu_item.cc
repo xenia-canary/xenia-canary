@@ -36,10 +36,12 @@ std::unique_ptr<MenuItem> MenuItem::Create(Type type, const std::string& text,
 
 std::unique_ptr<MenuItem> MenuItem::CreateToggle(
     const std::string& text, const std::string& hotkey,
-    std::function<void()> callback, std::function<bool()> is_checked) {
+    std::function<void()> callback, std::function<bool()> is_checked,
+    std::function<bool()> is_available) {
   auto item =
       MenuItem::Create(Type::kString, text, hotkey, std::move(callback));
   item->is_checked_ = std::move(is_checked);
+  item->is_available_ = std::move(is_available);
   return item;
 }
 

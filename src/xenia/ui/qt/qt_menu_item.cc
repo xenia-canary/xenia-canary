@@ -30,7 +30,7 @@ QtMenuItem::QtMenuItem(Type type, const std::string& text,
     case Type::kPopup:
       menu_ = std::make_unique<QMenu>(label);
       QObject::connect(menu_.get(), &QMenu::aboutToShow, menu_.get(),
-                       [this]() { UpdateChecks(); });
+                       [this]() { UpdateToggles(); });
       break;
     case Type::kSeparator:
       action_ = std::make_unique<QAction>();
@@ -99,12 +99,13 @@ void QtMenuItem::OnChildAdded(MenuItem* child_item) {
   }
 }
 
-void QtMenuItem::UpdateChecks() {
+void QtMenuItem::UpdateToggles() {
   for (const MenuItemPtr& child_item : children_) {
     if (child_item->is_toggle()) {
-      static_cast<const QtMenuItem*>(child_item.get())
-          ->action()
-          ->setChecked(child_item->is_checked());
+      QAction* child_action =
+          static_cast<const QtMenuItem*>(child_item.get())->action();
+      child_action->setChecked(child_item->is_checked());
+      child_action->setEnabled(child_item->is_available());
     }
   }
 }

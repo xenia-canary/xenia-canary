@@ -934,6 +934,25 @@ bool EmulatorWindow::Initialize() {
           auto input_sys = emulator_->input_system();
           return input_sys && input_sys->GetVibrationCvar();
         }));
+
+    auto keyboard_menu =
+        MenuItem::Create(MenuItem::Type::kPopup, "&Keyboard mode");
+
+    constexpr std::pair<const char*, hid::keyboard::KeyboardMode>
+        kKeyboardModes[] = {
+            {"&Disabled", hid::keyboard::KeyboardMode::Disabled},
+            {"&Enabled", hid::keyboard::KeyboardMode::Enabled},
+            {"&Passthrough", hid::keyboard::KeyboardMode::Passthrough},
+        };
+
+    for (const auto& [name, mode] : kKeyboardModes) {
+      keyboard_menu->AddChild(MenuItem::CreateToggle(
+          name, "", std::bind(&EmulatorWindow::SetKeyboardMode, this, mode),
+          [mode = mode]() { return hid::keyboard::GetKeyboardMode() == mode; },
+          std::bind(&EmulatorWindow::IsKeyboardModeAvailable, this, mode)));
+    }
+
+    hid_menu->AddChild(std::move(keyboard_menu));
     hid_menu->AddChild(MenuItem::Create(
         MenuItem::Type::kString, "&Display controller hotkeys", "",
         std::bind(&EmulatorWindow::DisplayHotKeysConfig, this)));
@@ -1820,6 +1839,29 @@ void EmulatorWindow::ToggleControllerVibration() {
           static_cast<uint32_t>(input_sys->GetConnectedSlots().count()));
     }
   }
+}
+
+void EmulatorWindow::SetKeyboardMode(hid::keyboard::KeyboardMode mode) {
+  hid::keyboard::SetKeyboardMode(mode);
+
+  // Lets games look for a keyboard again.
+  if (emulator_->kernel_state()) {
+    emulator_->kernel_state()->BroadcastNotification(
+        kXNotificationSystemInputDevicesChanged, 0);
+  }
+}
+
+bool EmulatorWindow::IsKeyboardModeAvailable(hid::keyboard::KeyboardMode mode) {
+  auto input_sys = emulator_->input_system();
+
+  if (mode != hid::keyboard::KeyboardMode::Enabled || !input_sys) {
+    return true;
+  }
+
+  // Controllers take priority over the keyboard in the same slot.
+  auto input_lock = input_sys->lock();
+  return !input_sys->IsControllerConnected(
+      hid::keyboard::GetKeyboardUserIndex());
 }
 
 void EmulatorWindow::ShowCompatibility() {

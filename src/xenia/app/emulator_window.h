@@ -16,6 +16,7 @@
 #include "xenia/app/profile_dialogs.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
+#include "xenia/hid/keyboard/keyboard_hid.h"
 #include "xenia/ui/imgui_dialog.h"
 #include "xenia/ui/imgui_drawer.h"
 #include "xenia/ui/immediate_drawer.h"
@@ -267,6 +268,8 @@ class EmulatorWindow {
   void ToggleVsync();
   void ToggleDisplayConfigDialog();
   void ToggleControllerVibration();
+  void SetKeyboardMode(hid::keyboard::KeyboardMode mode);
+  bool IsKeyboardModeAvailable(hid::keyboard::KeyboardMode mode);
   void ShowCompatibility();
   void ShowFAQ();
   void ShowBuildCommit();
