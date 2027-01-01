@@ -14,6 +14,7 @@
 #include <QString>
 
 #include "xenia/base/platform.h"
+#include "xenia/ui/qt/qt_clipboard.h"
 #include "xenia/ui/qt/qt_file_picker.h"
 #include "xenia/ui/qt/qt_menu_item.h"
 #include "xenia/ui/qt/qt_window.h"
@@ -56,6 +57,8 @@ class QtUIFactory final : public UIFactory {
   std::string GetClipboardText() const override {
     return QGuiApplication::clipboard()->text().toStdString();
   }
+
+  void StoreClipboard() const override { StoreQtClipboard(); }
 };
 
 std::unique_ptr<UIFactory> CreateQtUIFactory() {

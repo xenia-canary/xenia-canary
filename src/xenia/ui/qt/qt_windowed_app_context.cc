@@ -14,6 +14,8 @@
 
 #include <cstdlib>
 
+#include "xenia/ui/qt/qt_clipboard.h"
+
 namespace xe {
 namespace ui {
 
@@ -38,6 +40,7 @@ int QtWindowedAppContext::RunMainQtLoop() {
 
   int result = QCoreApplication::exec();
 
+  StoreQtClipboard();
   QuitFromUIThread();
 
   return result;
