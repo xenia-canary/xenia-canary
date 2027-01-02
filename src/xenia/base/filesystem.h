@@ -66,8 +66,8 @@ bool Seek(FILE* file, int64_t offset, int origin);
 int64_t Tell(FILE* file);
 
 // Reduces the size of a stdio file opened for writing. The file pointer is
-// clamped. If this returns false, the size of the file and the file pointer are
-// undefined.
+// clamped, and always set so that writing can follow reading. If this returns
+// false, the size of the file and the file pointer are undefined.
 bool TruncateStdioFile(FILE* file, uint64_t length);
 
 bool IsSamePath(const std::filesystem::path& lhs,

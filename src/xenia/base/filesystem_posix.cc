@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #if XE_PLATFORM_MAC
@@ -149,12 +150,7 @@ bool TruncateStdioFile(FILE* file, uint64_t length) {
   if (ftruncate(fileno(file), length)) {
     return false;
   }
-  if (uint64_t(position) > length) {
-    if (!Seek(file, 0, SEEK_END)) {
-      return false;
-    }
-  }
-  return true;
+  return Seek(file, std::min<int64_t>(position, length), SEEK_SET);
 }
 
 static uint64_t convertUnixtimeToWinFiletime(time_t unixtime) {

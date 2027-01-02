@@ -10,6 +10,7 @@
 #include <io.h>
 #include <shlobj.h>
 
+#include <algorithm>
 #include <string>
 
 #undef CreateFile
@@ -105,12 +106,7 @@ bool TruncateStdioFile(FILE* file, uint64_t length) {
   if (_chsize_s(_fileno(file), int64_t(length))) {
     return false;
   }
-  if (uint64_t(position) > length) {
-    if (!Seek(file, 0, SEEK_END)) {
-      return false;
-    }
-  }
-  return true;
+  return Seek(file, std::min<int64_t>(position, length), SEEK_SET);
 }
 
 class Win32FileHandle : public FileHandle {
