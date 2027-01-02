@@ -617,7 +617,7 @@ dword_result_t MmQueryAddressProtect_entry(dword_t base_address) {
   auto heap = kernel_state()->memory()->LookupHeap(base_address);
   uint32_t access;
   uint32_t state = 0;
-  if (!heap->QueryProtect(base_address, &access, &state)) {
+  if (!heap || !heap->QueryProtect(base_address, &access, &state)) {
     access = 0;
   }
   // Only committed pages have a protection.
@@ -650,7 +650,7 @@ void MmSetAddressProtect_entry(lpvoid_t base_address, dword_t region_size,
   // More research required: 544307D1 uses it with base_address in xex range,
   // which causes write exception in long term. Probably console disables
   // modification of xex range page protection for security reasons.
-  if (heap->heap_type() == HeapType::kGuestXex) {
+  if (!heap || heap->heap_type() == HeapType::kGuestXex) {
     return;
   }
 
@@ -661,7 +661,7 @@ DECLARE_XBOXKRNL_EXPORT1(MmSetAddressProtect, kMemory, kImplemented);
 dword_result_t MmQueryAllocationSize_entry(lpvoid_t base_address) {
   auto heap = kernel_state()->memory()->LookupHeap(base_address);
   uint32_t size;
-  if (!heap->QuerySize(base_address, &size)) {
+  if (!heap || !heap->QuerySize(base_address, &size)) {
     size = 0;
   }
 
