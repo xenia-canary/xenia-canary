@@ -26,9 +26,9 @@
 
 DEFINE_int32(keyboard_mode, 0,
              "Allows user do specify keyboard working mode. Possible values: 0 "
-             "- Disabled, 1 - Enabled, 2 - Passthrough. Passthrough requires "
-             "controller being connected!",
-             "HID");
+             "- Disabled, 1 - Enabled, 2 - Passthrough. Passthrough doesn't "
+             "act as a controller, which most games need as well.",
+             "HID", cvar::ApplyTime::kNow);
 
 DEFINE_int32(
     keyboard_user_index, 0,
@@ -39,6 +39,27 @@ DEFINE_int32(
 namespace xe {
 namespace hid {
 namespace keyboard {
+
+KeyboardMode GetKeyboardMode() {
+  return static_cast<KeyboardMode>(cvars::keyboard_mode);
+}
+
+void SetKeyboardMode(KeyboardMode mode) {
+  OVERRIDE_int32(keyboard_mode, static_cast<int32_t>(mode));
+}
+
+uint32_t GetKeyboardUserIndex() { return cvars::keyboard_user_index; }
+
+static ui::VirtualKey GetPassthroughKey(ui::VirtualKey physical_key) {
+  switch (physical_key) {
+    case ui::VirtualKey::kOem102:
+      return ui::VirtualKey::kOem5;
+    case ui::VirtualKey::kSnapshot:
+      return ui::VirtualKey::kPrint;
+    default:
+      return physical_key;
+  }
+}
 
 uint8_t KeyboardInputDriver::VirtualKeyToHIDUsage(uint16_t vk) const {
   // Letters: contiguous in both VK and HID space
@@ -152,10 +173,14 @@ uint8_t KeyboardInputDriver::VirtualKeyToHIDUsage(uint16_t vk) const {
       return 0x56;
     case static_cast<uint16_t>(ui::VirtualKey::kAdd):
       return 0x57;
+    case static_cast<uint16_t>(ui::VirtualKey::kSeparator):
+      return 0x58;
     case static_cast<uint16_t>(ui::VirtualKey::kNumpad0):
       return 0x62;
     case static_cast<uint16_t>(ui::VirtualKey::kDecimal):
       return 0x63;
+    case static_cast<uint16_t>(ui::VirtualKey::kOem102):
+      return 0x64;
     case static_cast<uint16_t>(ui::VirtualKey::kApps):
       return 0x65;
     default:
@@ -268,6 +293,8 @@ X_RESULT KeyboardInputDriver::GetCapabilities(uint32_t user_index,
 
 X_RESULT KeyboardInputDriver::GetState(uint32_t user_index,
                                        X_INPUT_STATE* out_state) {
+  DropKeysIfModeChanged();
+
   if (!IsKeyboardForUserEnabled(user_index)) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
@@ -395,6 +422,8 @@ X_RESULT KeyboardInputDriver::SetState(uint32_t user_index,
 
 X_RESULT KeyboardInputDriver::GetKeystroke(uint32_t user_index, uint32_t flags,
                                            X_INPUT_KEYSTROKE* out_keystroke) {
+  DropKeysIfModeChanged();
+
   if (!IsKeyboardForUserEnabled(user_index) && !IsPassthroughEnabled()) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
@@ -432,7 +461,8 @@ X_RESULT KeyboardInputDriver::GetKeystroke(uint32_t user_index, uint32_t flags,
       }
     }
   } else {
-    xinput_virtual_key = evt.virtual_key;
+    // The console goes by position, whatever the layout is.
+    xinput_virtual_key = GetPassthroughKey(evt.physical_key);
 
     if (evt.shift_pressed) {
       keystroke_flags |= 0x0008;  // XINPUT_KEYSTROKE_SHIFT
@@ -458,8 +488,7 @@ X_RESULT KeyboardInputDriver::GetKeystroke(uint32_t user_index, uint32_t flags,
     }
 
     if (IsPassthroughEnabled()) {
-      hid_code =
-          VirtualKeyToHIDUsage(static_cast<uint16_t>(xinput_virtual_key));
+      hid_code = VirtualKeyToHIDUsage(static_cast<uint16_t>(evt.physical_key));
 
       if (evt.unicode) {
         unicode = evt.unicode;
@@ -497,7 +526,27 @@ void KeyboardInputDriver::KeyboardWindowInputListener::OnKeyChar(
   driver_.OnChar(e);
 }
 
+// Games may not have read the keys of the old mode, and would get all of them
+// at once.
+void KeyboardInputDriver::DropKeysIfModeChanged() {
+  auto global_lock = global_critical_region_.Acquire();
+  const KeyboardMode mode = GetKeyboardMode();
+
+  if (mode == last_mode_) {
+    return;
+  }
+
+  last_mode_ = mode;
+  key_events_.clear();
+
+  for (KeyBinding& key_binding : key_bindings_) {
+    key_binding.is_pressed = false;
+  }
+}
+
 void KeyboardInputDriver::OnKey(ui::KeyEvent& e, bool is_down) {
+  DropKeysIfModeChanged();
+
   if (static_cast<KeyboardMode>(cvars::keyboard_mode) ==
       KeyboardMode::Disabled) {
     return;
@@ -505,6 +554,7 @@ void KeyboardInputDriver::OnKey(ui::KeyEvent& e, bool is_down) {
 
   KeyEvent key;
   key.virtual_key = e.virtual_key();
+  key.physical_key = e.physical_key();
   key.transition = is_down;
   key.prev_state = e.prev_state();
   key.repeat_count = e.repeat_count();

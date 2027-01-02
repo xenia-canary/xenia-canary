@@ -79,6 +79,7 @@ class KeyEvent : public UIEvent {
                     bool modifier_capital_pressed)
       : UIEvent(target),
         virtual_key_(virtual_key),
+        physical_key_(virtual_key),
         repeat_count_(repeat_count),
         prev_state_(prev_state),
         modifier_shift_pressed_(modifier_shift_pressed),
@@ -95,6 +96,10 @@ class KeyEvent : public UIEvent {
   void set_unicode(uint16_t unicode) { unicode_ = unicode; }
   void set_virtual_key(VirtualKey virtual_key) { virtual_key_ = virtual_key; }
 
+  // The key a US keyboard has in the same position.
+  VirtualKey physical_key() const { return physical_key_; }
+  void set_physical_key(VirtualKey key) { physical_key_ = key; }
+
   int repeat_count() const { return repeat_count_; }
   bool prev_state() const { return prev_state_; }
 
@@ -106,6 +111,7 @@ class KeyEvent : public UIEvent {
  private:
   bool handled_ = false;
   VirtualKey virtual_key_ = VirtualKey::kNone;
+  VirtualKey physical_key_ = VirtualKey::kNone;
   uint16_t unicode_ = 0;
 
   int repeat_count_ = 0;

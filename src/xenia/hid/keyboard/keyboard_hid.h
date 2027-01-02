@@ -18,6 +18,12 @@ namespace xe {
 namespace hid {
 namespace keyboard {
 
+enum class KeyboardMode { Disabled, Enabled, Passthrough };
+
+KeyboardMode GetKeyboardMode();
+void SetKeyboardMode(KeyboardMode mode);
+uint32_t GetKeyboardUserIndex();
+
 std::unique_ptr<InputDriver> Create(xe::ui::Window* window,
                                     size_t window_z_order);
 

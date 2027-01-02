@@ -7,6 +7,8 @@
  ******************************************************************************
  */
 
+#include <algorithm>
+
 #include "xenia/base/logging.h"
 
 #include "xenia/hid/input_system.h"
@@ -183,6 +185,19 @@ X_RESULT InputSystem::GetKeystroke(uint32_t user_index, uint32_t flags,
 
 bool InputSystem::IsKeyboardPassthroughEnabled() {
   return !FilterDrivers(InputType::Keyboard).empty();
+}
+
+bool InputSystem::IsControllerConnected(uint32_t user_index) {
+  if (user_index >= XUserMaxUserCount) {
+    return false;
+  }
+
+  return std::ranges::any_of(drivers_, [user_index](const auto& driver) {
+    X_INPUT_CAPABILITIES capabilities = {};
+    return !driver->IsKeyboard() &&
+           driver->GetCapabilities(user_index, 0, &capabilities) ==
+               X_ERROR_SUCCESS;
+  });
 }
 
 bool InputSystem::GetVibrationCvar() { return cvars::vibration; }

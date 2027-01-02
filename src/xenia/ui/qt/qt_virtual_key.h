@@ -7,17 +7,23 @@
  ******************************************************************************
  */
 
-#ifndef XENIA_UI_DESKTOP_ENTRY_GTK_H_
-#define XENIA_UI_DESKTOP_ENTRY_GTK_H_
+#ifndef XENIA_UI_QT_QT_VIRTUAL_KEY_H_
+#define XENIA_UI_QT_QT_VIRTUAL_KEY_H_
+
+#include "xenia/ui/virtual_key.h"
+
+class QKeyEvent;
 
 namespace xe {
 namespace ui {
 
-// Sets the window class and writes a hidden .desktop file and icon for it, so
-// GNOME shows Xenia's icon. Call on the UI thread before creating any window.
-void InstallDesktopEntry();
+VirtualKey GetVirtualKey(const QKeyEvent& event);
+
+VirtualKey GetPhysicalVirtualKey(const QKeyEvent& event);
+
+bool IsCapsLockOn(const QKeyEvent& event);
 
 }  // namespace ui
 }  // namespace xe
 
-#endif  // XENIA_UI_DESKTOP_ENTRY_GTK_H_
+#endif  // XENIA_UI_QT_QT_VIRTUAL_KEY_H_

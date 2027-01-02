@@ -23,7 +23,7 @@
 // presenting from the thread refreshing the guest output is not absolutely
 // necessary, but still may be nice for bypassing the scheduling and the
 // message queue.
-// On Android and GTK, the frame rate of draw events is limited to the display
+// On Android, the frame rate of draw events is limited to the display
 // refresh rate internally, so for the lowest latency especially in case the
 // refresh rates differ significantly on the guest and the host (like 30/60 Hz
 // presented to 144 Hz), drawing from the guest output refreshing thread is
@@ -1079,6 +1079,8 @@ void Presenter::ExecuteUIDrawersFromUIThread(UIDrawContext& ui_draw_context) {
 void Presenter::ToggleFrameRateOverlay() {
   OVERRIDE_bool(fps_overlay, !cvars::fps_overlay);
 }
+
+bool Presenter::IsFrameRateOverlayEnabled() { return cvars::fps_overlay; }
 
 const std::vector<Presenter::GuestOutputPaintFlow::ClearRectangle>&
 Presenter::LayOutFrameRateOverlay(uint32_t surface_width,

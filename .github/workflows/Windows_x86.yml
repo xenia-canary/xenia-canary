@@ -10,6 +10,7 @@ jobs:
 
     env:
       POWERSHELL_TELEMETRY_OPTOUT: 1
+      QT_VERSION: 6.12.1
 
     steps:
       - name: Checkout repository
@@ -63,6 +64,16 @@ jobs:
           $SUBMODULES=(Select-String -CaseSensitive '(?<=path = )(?!third_party\/xbyak_aarch64).+' .gitmodules).Matches.Value
           git submodule update --init --depth=1 -j $env:NUMBER_OF_PROCESSORS $SUBMODULES
 
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+          # The latest release, 3.3.0, can't find Qt 6.11 and later for Windows.
+          # Newer commits need a py7zr that may fail to extract Qt on Windows.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+
       # Only pushes save the cache, so pull requests reuse that of the branch
       # they target instead of filling the repository's cache quota.
       - name: Set up sccache
@@ -76,6 +87,7 @@ jobs:
       - name: Build Xenia
         run: >-
           python xenia-build.py build --config=Release --target=xenia-app
+          --cmake-define "CMAKE_PREFIX_PATH=$($env:QT_ROOT_DIR.Replace('\', '/'))"
           --cmake-define CMAKE_C_COMPILER_LAUNCHER=sccache
           --cmake-define CMAKE_CXX_COMPILER_LAUNCHER=sccache
 
@@ -87,7 +99,16 @@ jobs:
             exit 1
           }
           $path="xenia_canary_windows.7z"
-          7z a $path .\build\bin\Windows\Release\xenia_canary.exe LICENSE -mx9 -bb3
+          $release=".\build\bin\Windows\Release"
+          foreach ($file in "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "platforms\qwindows.dll") {
+            if (!(Test-Path "$release\$file")) {
+              echo "::error:: $file is missing."
+              exit 1
+            }
+          }
+          $qt_source="https://download.qt.io/archive/qt/$($env:QT_VERSION -replace '\.\d+$')/$env:QT_VERSION/"
+          Add-Content third_party\licenses\Qt.txt "`nVersion $env:QT_VERSION, source code: $qt_source"
+          7z a $path $release\xenia_canary.exe $release\Qt6*.dll $release\platforms $release\styles LICENSE .\third_party\licenses -mx9 -bb3
           if ((Get-Item "$path").Length -le 100000) {
             echo "::error:: Archive is too small."
             exit 1

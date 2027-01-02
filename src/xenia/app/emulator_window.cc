@@ -859,12 +859,11 @@ bool EmulatorWindow::Initialize() {
 #if XE_OPTION_PROFILING
   cpu_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
   {
-    cpu_menu->AddChild(MenuItem::Create(MenuItem::Type::kString,
-                                        "Toggle Profiler &Display", "F3",
-                                        []() { Profiler::ToggleDisplay(); }));
-    cpu_menu->AddChild(MenuItem::Create(MenuItem::Type::kString,
-                                        "&Pause/Resume Profiler", "`",
-                                        []() { Profiler::TogglePause(); }));
+    cpu_menu->AddChild(MenuItem::CreateToggle("Profiler &Display", "F3",
+                                              &Profiler::ToggleDisplay,
+                                              &Profiler::is_visible));
+    cpu_menu->AddChild(MenuItem::CreateToggle(
+        "&Pause Profiler", "`", &Profiler::TogglePause, &Profiler::is_paused));
   }
 #endif
   cpu_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
@@ -894,9 +893,9 @@ bool EmulatorWindow::Initialize() {
   }
   gpu_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
   {
-    gpu_menu->AddChild(
-        MenuItem::Create(MenuItem::Type::kString, "Toggle &VSync", "",
-                         std::bind(&EmulatorWindow::ToggleVsync, this)));
+    gpu_menu->AddChild(MenuItem::CreateToggle(
+        "&VSync", "", std::bind(&EmulatorWindow::ToggleVsync, this),
+        []() { return cvars::vsync; }));
   }
   main_menu->AddChild(std::move(gpu_menu));
 
@@ -909,12 +908,14 @@ bool EmulatorWindow::Initialize() {
   }
   display_menu->AddChild(MenuItem::Create(MenuItem::Type::kSeparator));
   {
-    display_menu->AddChild(
-        MenuItem::Create(MenuItem::Type::kString, "&Fullscreen", "F11",
-                         std::bind(&EmulatorWindow::ToggleFullscreen, this)));
-    display_menu->AddChild(MenuItem::Create(
-        MenuItem::Type::kString, "Toggle FPS &Overlay", "",
-        std::bind(&EmulatorWindow::ToggleFrameRateOverlay, this)));
+    display_menu->AddChild(MenuItem::CreateToggle(
+        "&Fullscreen", "F11",
+        std::bind(&EmulatorWindow::ToggleFullscreen, this),
+        [this]() { return window_->IsFullscreen(); }));
+    display_menu->AddChild(MenuItem::CreateToggle(
+        "FPS &Overlay", "",
+        std::bind(&EmulatorWindow::ToggleFrameRateOverlay, this),
+        &ui::Presenter::IsFrameRateOverlayEnabled));
     display_menu->AddChild(
         MenuItem::Create(MenuItem::Type::kString, "&Take Screenshot", "F12",
                          std::bind(&EmulatorWindow::TakeScreenshot, this)));
@@ -927,9 +928,31 @@ bool EmulatorWindow::Initialize() {
   // HID menu.
   auto hid_menu = MenuItem::Create(MenuItem::Type::kPopup, "&HID");
   {
-    hid_menu->AddChild(MenuItem::Create(
-        MenuItem::Type::kString, "&Toggle controller vibration", "",
-        std::bind(&EmulatorWindow::ToggleControllerVibration, this)));
+    hid_menu->AddChild(MenuItem::CreateToggle(
+        "Controller &vibration", "",
+        std::bind(&EmulatorWindow::ToggleControllerVibration, this), [this]() {
+          auto input_sys = emulator_->input_system();
+          return input_sys && input_sys->GetVibrationCvar();
+        }));
+
+    auto keyboard_menu =
+        MenuItem::Create(MenuItem::Type::kPopup, "&Keyboard mode");
+
+    constexpr std::pair<const char*, hid::keyboard::KeyboardMode>
+        kKeyboardModes[] = {
+            {"&Disabled", hid::keyboard::KeyboardMode::Disabled},
+            {"&Enabled", hid::keyboard::KeyboardMode::Enabled},
+            {"&Passthrough", hid::keyboard::KeyboardMode::Passthrough},
+        };
+
+    for (const auto& [name, mode] : kKeyboardModes) {
+      keyboard_menu->AddChild(MenuItem::CreateToggle(
+          name, "", std::bind(&EmulatorWindow::SetKeyboardMode, this, mode),
+          [mode = mode]() { return hid::keyboard::GetKeyboardMode() == mode; },
+          std::bind(&EmulatorWindow::IsKeyboardModeAvailable, this, mode)));
+    }
+
+    hid_menu->AddChild(std::move(keyboard_menu));
     hid_menu->AddChild(MenuItem::Create(
         MenuItem::Type::kString, "&Display controller hotkeys", "",
         std::bind(&EmulatorWindow::DisplayHotKeysConfig, this)));
@@ -1816,6 +1839,29 @@ void EmulatorWindow::ToggleControllerVibration() {
           static_cast<uint32_t>(input_sys->GetConnectedSlots().count()));
     }
   }
+}
+
+void EmulatorWindow::SetKeyboardMode(hid::keyboard::KeyboardMode mode) {
+  hid::keyboard::SetKeyboardMode(mode);
+
+  // Lets games look for a keyboard again.
+  if (emulator_->kernel_state()) {
+    emulator_->kernel_state()->BroadcastNotification(
+        kXNotificationSystemInputDevicesChanged, 0);
+  }
+}
+
+bool EmulatorWindow::IsKeyboardModeAvailable(hid::keyboard::KeyboardMode mode) {
+  auto input_sys = emulator_->input_system();
+
+  if (mode != hid::keyboard::KeyboardMode::Enabled || !input_sys) {
+    return true;
+  }
+
+  // Controllers take priority over the keyboard in the same slot.
+  auto input_lock = input_sys->lock();
+  return !input_sys->IsControllerConnected(
+      hid::keyboard::GetKeyboardUserIndex());
 }
 
 void EmulatorWindow::ShowCompatibility() {

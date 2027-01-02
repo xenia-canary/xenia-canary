@@ -317,7 +317,7 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(
           return SurfacePaintConnectResult::kFailure;
         }
         // Disable automatic Alt+Enter handling - DXGI fullscreen doesn't
-        // support ALLOW_TEARING, and using custom fullscreen in ui::Win32Window
+        // support ALLOW_TEARING, and using custom fullscreen in the window
         // anyway as with Alt+Enter the menu is kept, state changes are tracked
         // better, and nothing is presented for some reason.
         dxgi_factory->MakeWindowAssociation(surface_hwnd,

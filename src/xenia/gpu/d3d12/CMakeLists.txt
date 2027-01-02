@@ -10,8 +10,8 @@ if(XENIA_BUILD_MISC)
   # D3D12 trace viewer
   add_executable(xenia-gpu-d3d12-trace-viewer WIN32
     ${CMAKE_CURRENT_SOURCE_DIR}/d3d12_trace_viewer_main.cc
-    ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_win.cc
   )
+  xe_use_qt_ui(xenia-gpu-d3d12-trace-viewer)
   target_link_libraries(xenia-gpu-d3d12-trace-viewer PRIVATE
     xenia-apu xenia-apu-nop xenia-base xenia-core xenia-cpu
     xenia-gpu xenia-gpu-d3d12 xenia-hid xenia-hid-nop

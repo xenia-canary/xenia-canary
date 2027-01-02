@@ -20,7 +20,6 @@ xe_platform_sources(xenia-app ${CMAKE_CURRENT_SOURCE_DIR})
 if(WIN32)
   target_sources(xenia-app PRIVATE
     ${PROJECT_SOURCE_DIR}/src/xenia/base/main_init_win.cc
-    ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_win.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/main_resources.rc
     ${PROJECT_SOURCE_DIR}/src/xenia/base/app_win32.manifest
   )
@@ -34,7 +33,6 @@ if(WIN32)
 else()
   target_sources(xenia-app PRIVATE
     ${PROJECT_SOURCE_DIR}/src/xenia/base/main_init_posix.cc
-    ${PROJECT_SOURCE_DIR}/src/xenia/ui/windowed_app_main_posix.cc
   )
   if(NOT MSVC AND XE_TARGET_X86_64)
     set_source_files_properties(
@@ -43,6 +41,8 @@ else()
     )
   endif()
 endif()
+
+xe_use_qt_ui(xenia-app)
 
 target_compile_definitions(xenia-app PRIVATE
   XBYAK_NO_OP_NAMES

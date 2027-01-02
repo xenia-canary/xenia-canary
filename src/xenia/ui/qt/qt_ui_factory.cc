@@ -7,54 +7,62 @@
  ******************************************************************************
  */
 
-#include "xenia/ui/ui_factory.h"
+#include "xenia/ui/qt/qt_ui_factory.h"
 
-#include <gtk/gtk.h>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QString>
 
-#include "xenia/ui/window_gtk.h"
+#include "xenia/base/platform.h"
+#include "xenia/ui/qt/qt_clipboard.h"
+#include "xenia/ui/qt/qt_file_picker.h"
+#include "xenia/ui/qt/qt_menu_item.h"
+#include "xenia/ui/qt/qt_window.h"
 
 namespace xe {
 namespace ui {
 
-class GTKUIFactory final : public UIFactory {
+class QtUIFactory final : public UIFactory {
  public:
   std::unique_ptr<Window> MakeWindow(
       WindowedAppContext& app_context, std::string_view title,
       uint32_t desired_logical_width,
       uint32_t desired_logical_height) const override {
-    return std::make_unique<GTKWindow>(
-        app_context, title, desired_logical_width, desired_logical_height);
+    return std::make_unique<QtWindow>(app_context, title, desired_logical_width,
+                                      desired_logical_height);
   }
 
   std::unique_ptr<MenuItem> MakeMenuItem(
       MenuItem::Type type, const std::string& text, const std::string& hotkey,
       std::function<void()> callback) const override {
-    return std::make_unique<GTKMenuItem>(type, text, hotkey,
-                                         std::move(callback));
+    return std::make_unique<QtMenuItem>(type, text, hotkey,
+                                        std::move(callback));
   }
 
   std::unique_ptr<FilePicker> MakeFilePicker() const override {
+#if XE_PLATFORM_WIN32
+    // Unlike the one of Qt, it can select multiple directories.
     return CreatePlatformFilePicker();
+#else
+    return std::make_unique<QtFilePicker>();
+#endif
   }
 
   bool has_clipboard() const override { return true; }
 
   void SetClipboardText(const char* text) const override {
-    GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-    gtk_clipboard_set_text(clipboard, text, -1);
+    QGuiApplication::clipboard()->setText(QString::fromUtf8(text));
   }
 
   std::string GetClipboardText() const override {
-    GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-    gchar* clipboard_text = gtk_clipboard_wait_for_text(clipboard);
-    std::string text = clipboard_text ? clipboard_text : "";
-    g_free(clipboard_text);
-    return text;
+    return QGuiApplication::clipboard()->text().toStdString();
   }
+
+  void StoreClipboard() const override { StoreQtClipboard(); }
 };
 
-std::unique_ptr<UIFactory> CreatePlatformUIFactory() {
-  return std::make_unique<GTKUIFactory>();
+std::unique_ptr<UIFactory> CreateQtUIFactory() {
+  return std::make_unique<QtUIFactory>();
 }
 
 }  // namespace ui

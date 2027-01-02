@@ -68,6 +68,10 @@ bool Profiler::is_enabled() { return true; }
 
 bool Profiler::is_visible() { return is_enabled() && MicroProfileIsDrawing(); }
 
+bool Profiler::is_paused() {
+  return !g_MicroProfile.nRunning != !!g_MicroProfile.nToggleRunning;
+}
+
 void Profiler::Initialize() {
   // Custom groups.
   MicroProfileSetEnableAllGroups(false);
@@ -332,6 +336,7 @@ void Profiler::PostInputEvent() {
 
 bool Profiler::is_enabled() { return false; }
 bool Profiler::is_visible() { return false; }
+bool Profiler::is_paused() { return false; }
 void Profiler::Initialize() {}
 void Profiler::Dump() {}
 void Profiler::Shutdown() {}

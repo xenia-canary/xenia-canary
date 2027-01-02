@@ -269,13 +269,6 @@ else()
       pthread
     )
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # GTK3 via pkg-config
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(GTK3 REQUIRED gtk+-x11-3.0)
-    include_directories(${GTK3_INCLUDE_DIRS})
-    link_directories(${GTK3_LIBRARY_DIRS})
-    add_compile_options(${GTK3_CFLAGS_OTHER})
-
     # Global Linux libraries
     link_libraries(stdc++fs dl lz4 pthread rt)
 
@@ -340,6 +333,32 @@ else()
   # No symbols in release on non-Windows
   string(REPLACE "-g" "" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
   string(REPLACE "-g" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+endif()
+
+# ==============================================================================
+# Qt
+# ==============================================================================
+if(NOT ANDROID)
+  if(MSVC)
+    # Match the runtime library. Qt's tools may only exist as release.
+    set(CMAKE_MAP_IMPORTED_CONFIG_CHECKED Debug Release RelWithDebInfo)
+    set(CMAKE_MAP_IMPORTED_CONFIG_DEBUG Release RelWithDebInfo)
+    set(CMAKE_MAP_IMPORTED_CONFIG_RELEASE Release RelWithDebInfo)
+  endif()
+  if(WIN32)
+    if(XE_TARGET_AARCH64)
+      file(GLOB _qt_paths "C:/Qt/6.*/msvc*_arm64")
+    else()
+      file(GLOB _qt_paths "C:/Qt/6.*/msvc*_64")
+    endif()
+    list(SORT _qt_paths COMPARE NATURAL ORDER DESCENDING)
+  endif()
+  find_package(Qt6 6.10 QUIET COMPONENTS Widgets PATHS ${_qt_paths})
+  if(NOT Qt6_FOUND)
+    message(FATAL_ERROR
+      "Qt 6.10 or newer wasn't found. Install it as described in "
+      "docs/building.md, or set CMAKE_PREFIX_PATH to its folder.")
+  endif()
 endif()
 
 # ==============================================================================

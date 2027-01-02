@@ -48,6 +48,7 @@ class InputSystem {
                         X_INPUT_KEYSTROKE* out_keystroke);
 
   bool IsKeyboardPassthroughEnabled();
+  bool IsControllerConnected(uint32_t user_index);
   bool GetVibrationCvar();
   void ToggleVibration();
 

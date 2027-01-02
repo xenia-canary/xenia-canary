@@ -49,6 +49,8 @@ class UIFactory {
   virtual void SetClipboardText(const char* text) const {}
 
   virtual std::string GetClipboardText() const { return ""; }
+
+  virtual void StoreClipboard() const {}
 };
 
 std::unique_ptr<UIFactory> CreatePlatformUIFactory();
