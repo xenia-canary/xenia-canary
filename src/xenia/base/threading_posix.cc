@@ -510,6 +510,16 @@ class PosixConditionBase {
       const std::vector<PosixConditionBase*>& handles, bool wait_all,
       std::chrono::milliseconds timeout,
       const std::vector<uint64_t>& start_counts) {
+    // Like on Windows, waiting for all fails with a repeated handle.
+    std::vector<bool> is_repeated(handles.size());
+    for (size_t i = 1; i < handles.size(); ++i) {
+      is_repeated[i] = std::find(handles.cbegin(), handles.cbegin() + i,
+                                 handles[i]) != handles.cbegin() + i;
+      if (is_repeated[i] && wait_all) {
+        return std::make_pair(WaitResult::kFailed, size_t(0));
+      }
+    }
+
     // Check the handles in turn and block on the multi-object epoch between
     // checks.
     auto start_time = std::chrono::steady_clock::now();
@@ -544,6 +554,10 @@ class PosixConditionBase {
       bool all_locked = true;
 
       for (size_t i = 0; i < handles.size(); ++i) {
+        if (is_repeated[i]) {
+          continue;
+        }
+
         if (!handles[i]->TryLockNativeMutex()) {
           // Couldn't acquire lock
           all_locked = false;
