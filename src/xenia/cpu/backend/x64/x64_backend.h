@@ -69,8 +69,8 @@ static constexpr uint32_t RESERVE_GRANULE_SHIFT = 7;
 // A generation counter per granule, hashed. stwcx. makes it odd while it
 // stores, then moves it on to the next even value to kill other threads'
 // reservations. Colliding granules only cost a spurious failure. Other stwcx.
-// on the granule fail while it's odd, so a thread suspended or terminated
-// mid-store holds them off until it resumes.
+// on the granule fail while it's odd, so a thread must not be suspended or
+// terminated mid-store (see XThread::SuspendHostThreadAtSafePoint).
 static constexpr uint32_t RESERVE_NUM_ENTRIES = 1u << 20;
 static constexpr uint32_t RESERVE_ENTRY_MASK = RESERVE_NUM_ENTRIES - 1;
 

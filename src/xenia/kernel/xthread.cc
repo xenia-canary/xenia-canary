@@ -13,6 +13,8 @@
 #include <signal.h>
 #endif
 
+#include <chrono>
+
 #include "xenia/base/byte_stream.h"
 #include "xenia/base/clock.h"
 #include "xenia/base/logging.h"
@@ -928,6 +930,7 @@ uint32_t XThread::start_address() {
 X_STATUS XThread::Resume(uint32_t* out_suspend_count) {
   auto guest_thread = guest_object<X_KTHREAD>();
   uint32_t unused_host_suspend_count = 0;
+  std::lock_guard<std::mutex> host_suspend_lock(host_suspend_mutex_);
 
 #if XE_PLATFORM_WIN32
   // KeResumeThread leaves a count of 0 alone and returns 0.
@@ -976,11 +979,51 @@ X_STATUS XThread::Resume(uint32_t* out_suspend_count) {
 #endif
 }
 
+bool XThread::SuspendHostThreadAtSafePoint() {
+  constexpr auto kTimeout = std::chrono::milliseconds(100);
+  constexpr uint32_t kYields = 32;
+  const auto deadline = std::chrono::steady_clock::now() + kTimeout;
+
+  for (uint32_t attempt = 0;; ++attempt) {
+    uint32_t previous_suspend_count = 0;
+
+    if (!thread_->Suspend(&previous_suspend_count)) {
+      return false;
+    }
+
+    if (previous_suspend_count || thread_->IsAtTerminationSafePoint()) {
+      return true;
+    }
+
+    if (std::chrono::steady_clock::now() >= deadline) {
+      XELOGW("Thread {:08X} suspended outside of a safe point", handle());
+      return true;
+    }
+
+    thread_->Resume();
+
+    if (attempt < kYields) {
+      xe::threading::MaybeYield();
+    } else {
+      xe::threading::Sleep(std::chrono::milliseconds(1));
+    }
+  }
+}
+
 X_STATUS XThread::Suspend(uint32_t* out_suspend_count) {
   // this normally holds the apc lock for the thread, because it queues a kernel
   // mode apc that does the actual suspension
 
   X_KTHREAD* guest_thread = guest_object<X_KTHREAD>();
+
+  // If we are suspending ourselves, we can't hold the lock.
+  const bool is_self_suspend = IsInThread(this);
+  std::unique_lock<std::mutex> host_suspend_lock(host_suspend_mutex_,
+                                                 std::defer_lock);
+
+  if (!is_self_suspend) {
+    host_suspend_lock.lock();
+  }
 
   auto suspend_count =
       reinterpret_cast<std::atomic_uint8_t*>(&guest_thread->suspend_count);
@@ -1004,10 +1047,9 @@ X_STATUS XThread::Suspend(uint32_t* out_suspend_count) {
   }
 #endif
 
-  // If we are suspending ourselves, we can't hold the lock.
-  uint32_t unused_host_suspend_count = 0;
-
-  if (thread_->Suspend(&unused_host_suspend_count)) {
+  // Elsewhere, the thread could be stopped with a stwcx. claim or a host lock
+  // held.
+  if (is_self_suspend ? thread_->Suspend() : SuspendHostThreadAtSafePoint()) {
     return X_STATUS_SUCCESS;
   } else {
     return X_STATUS_UNSUCCESSFUL;

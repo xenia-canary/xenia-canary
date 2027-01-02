@@ -683,20 +683,22 @@ class Win32Thread : public Win32Handle<Thread> {
 
   bool IsAtTerminationSafePoint() override {
     // Unknown for threads not created by Thread::Create.
-    if (never_resumed_ || !blocking_depth_ || blocking_depth_->load() != 0) {
+    if (never_resumed_ || !blocking_depth_) {
+      return true;
+    }
+
+    // Waits for the suspended thread to stop, so read the blocking depth after.
+    CONTEXT context = {};
+    context.ContextFlags = CONTEXT_CONTROL;
+    const bool has_context = GetThreadContext(handle_, &context);
+
+    if (blocking_depth_->load() != 0) {
       return true;
     }
 
     TerminationSafeCodeCheck check = termination_safe_code_check;
 
-    if (!check) {
-      return false;
-    }
-
-    CONTEXT context = {};
-    context.ContextFlags = CONTEXT_CONTROL;
-
-    if (!GetThreadContext(handle_, &context)) {
+    if (!check || !has_context) {
       return false;
     }
 #if XE_ARCH_AMD64

@@ -529,6 +529,9 @@ class XThread : public XObject, public cpu::Thread {
   void FreeStack();
   void InitializeGuestObject();
 
+  // Not for the calling thread.
+  bool SuspendHostThreadAtSafePoint();
+
   void DeliverAPCs();
   void RundownAPCs();
 
@@ -555,6 +558,9 @@ class XThread : public XObject, public cpu::Thread {
   int32_t base_priority_ = 0;  // priority floor — decay never goes below this
   int32_t boost_amount_ = 0;   // accumulated priority boost above base
   uint64_t quantum_start_ms_ = 0;  // host uptime (ms) when quantum last reset
+
+  // Keeps a resume out of the retries of SuspendHostThreadAtSafePoint.
+  std::mutex host_suspend_mutex_;
 
 #if !XE_PLATFORM_WIN32
   // Condition variable for thread self-suspension.
