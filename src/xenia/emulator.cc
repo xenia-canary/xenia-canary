@@ -1563,6 +1563,12 @@ bool Emulator::ExceptionCallbackThunk(Exception* ex, void* data) {
 }
 
 bool Emulator::ExceptionCallback(Exception* ex) {
+  if (ex->code() == Exception::Code::kSingleStep) {
+    // Only X64Backend handles our single-step traps; leave any others for a
+    // host debugger.
+    return false;
+  }
+
   // Check to see if the exception occurred in guest code.
   auto code_cache = processor()->backend()->code_cache();
   auto code_base = code_cache->execute_base_address();

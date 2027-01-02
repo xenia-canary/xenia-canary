@@ -58,14 +58,9 @@ struct ThreadDebugInfo {
   // A breakpoint managed by the stepping system, installed as required to
   // trigger a break at the next instruction.
   std::unique_ptr<Breakpoint> step_breakpoint;
-  // A breakpoint managed by the stepping system, installed as required to
-  // trigger after a step over a disabled breakpoint.
-  // When this breakpoint is hit the breakpoint referenced in
-  // restore_original_breakpoint will be reinstalled.
-  // Breakpoint restore_step_breakpoint;
   // If the thread is stepping over a disabled breakpoint this will point to
   // that breakpoint so it can be restored.
-  // Breakpoint* restore_original_breakpoint = nullptr;
+  Breakpoint* restore_original_breakpoint = nullptr;
 
   // Last-sampled PPC context.
   // This is updated whenever the debugger stops.
